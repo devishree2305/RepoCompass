@@ -1,0 +1,47 @@
+# RepoCompass Project Instructions
+
+## Project objective
+
+RepoCompass helps developers understand undocumented and unfamiliar software repositories. The first release is a one-month MVP for public GitHub repositories, starting with JavaScript and TypeScript.
+
+## Approved MVP scope
+
+Prioritize:
+
+- Public GitHub repository ingestion.
+- Repository file and directory exploration.
+- Language and likely entry-point detection.
+- JavaScript and TypeScript import and dependency mapping.
+- Search and visible indexing progress.
+- File and module explanations grounded in indexed repository evidence.
+
+Keep later capabilities—execution-flow tracing, architecture diagram generation, characterization-test assistance, and bug investigation—out of the MVP unless the product scope is explicitly revised.
+
+## Approved technology and architecture decisions
+
+- Use Next.js, React, TypeScript, Node.js, and PostgreSQL.
+- Keep the initial application simple: one application and one PostgreSQL database.
+- Run indexing in-process initially. Deploy the application on a persistent Node.js runtime that remains alive while indexing tasks execute; do not deploy this design to a serverless runtime that may terminate background work.
+- Keep the analyzer language-neutral and extensible. Implement JavaScript and TypeScript first.
+- Put AI explanations behind a separate, replaceable provider interface. Do not select or couple the application to a specific AI provider until that decision is made explicitly.
+- Defer Redis, BullMQ, pgvector, and other services or technologies until a documented need justifies them.
+
+## Engineering guidance
+
+- Separate repository fetching, analysis, persistence, provider integration, and presentation through clear module boundaries, without creating services solely for separation.
+- Apply documented file-count, file-size, and repository-size limits during ingestion.
+- Treat repository contents as untrusted data. Do not execute indexed repository code.
+- Keep explanations traceable to source evidence and make evidence references available to the UI.
+- Follow established project conventions and make focused changes.
+- Add or update tests when implementation behavior changes; document how to run relevant checks.
+
+## Challenge documentation
+
+- Keep `docs/ARCHITECTURE.md` current when technical decisions change.
+- Keep `docs/IMPLEMENTATION_PLAN.md` current as milestones are completed or re-scoped.
+- Update `docs/EVIDENCE_PACK.md` throughout the challenge under its exact eight stages: Understand, Plan, Build, Test, Review, Document, Ship, and Automate. Record prompts and capabilities used, decisions, implementation evidence, tests, reviews, deployment, and automation as they occur. Do not reconstruct the evidence pack only at the end.
+- Never put secrets, credentials, or access tokens in the evidence pack.
+
+## Completion notes
+
+When reporting a change, summarize what changed, relevant decisions, tests or checks performed and their outcomes, and any known unfinished work or risks.
