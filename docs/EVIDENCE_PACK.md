@@ -66,7 +66,16 @@ Implement the approved repository-understanding capabilities while keeping the a
 
 | Date | Prompt / task | Codex capabilities used | Decisions | Implementation evidence / links |
 |---|---|---|---|---|
-| — | Not started. | — | — | — |
+| 2026-12-02 | Scaffold the initial TypeScript Next.js app with a homepage, Node.js health endpoint, linting, a basic test, and PostgreSQL readiness without implementing a database, ingestion, or analysis. | Workspace inspection, official Next.js documentation review, code and configuration authoring, dependency installation, and local command execution. | Used Next.js 16.5.0, React 19.3.1, TypeScript 5.9.3, Node.js 22.12+ runtime target, ESLint 10.16.0 with the Next.js flat config, and Vitest 5.1.2 with Vite 8.4.1. Kept PostgreSQL to a `DATABASE_URL` example only; no driver or database code. Explicitly set the health route runtime to Node.js and documented persistent Node.js production hosting (`next start`). | `package.json`, `package-lock.json`, `src/app/`, `eslint.config.mjs`, `vitest.config.mts`, `next.config.ts`, `tsconfig.json`, `.nvmrc`, `.env.example`, `.gitignore`, and `README.md`. |
+| 2026-12-03 | Implement the approved PostgreSQL connectivity milestone with a reusable pool, a safe database health route, mocked tests, and local setup documentation. | Installed Next.js guidance review, TypeScript/route implementation, npm dependency installation, test and build execution, and environment-safe configuration inspection. | Added `pg` and `@types/pg` 8.23.1; use only `DATABASE_URL`, a lazy shared pool (max 5, 3-second connection timeout), Node.js runtime, read-only `SELECT 1`, and generic responses. `npm install` succeeded, emitted the known ESLint 10 peer override warnings, and reported 0 vulnerabilities. No schema/table or migration runner was added. | `src/lib/db/pool.ts`, `src/app/api/health/database/route.ts`, `src/app/api/health/database/route.test.ts`, updated `package.json`/`package-lock.json`, `.env.example`, `README.md`, `AGENTS.md`, and `docs/ARCHITECTURE.md`. The first live check was blocked because `.env.local` and process `DATABASE_URL` were absent. After the user configured `.env.local`, its presence and Git ignore status were confirmed without inspecting its contents, and a production HTTP request successfully ran `SELECT 1` and returned the generic available response. The agent did not display or manually inspect credentials; Next.js loaded the ignored file at runtime for the connection check. |
+
+#### Build commands and outcomes
+
+- `node --version` → `v22.17.0`; `npm --version` → `10.9.2`.
+- `npm view next version`, `npm view react version`, `npm view eslint-config-next version`, `npm view vitest version`, and follow-up peer/version queries were used to confirm package versions and compatibility.
+- `npm install` emitted peer override warnings and did not make observable progress for several minutes; it was interrupted. `npm install --legacy-peer-deps --no-audit --no-fund` then completed and created the lockfile. The first Vitest run showed Vite was missing; Vite was added as Vitest's required peer and the install command was rerun successfully.
+- Renamed the test configuration from `vitest.config.ts` to `vitest.config.mts` after the initial passing test run reported a Vite config-loader warning. `npm prune --legacy-peer-deps --no-audit --no-fund` completed; `npm ls --depth=0` lists three extraneous optional/transitive artifacts (`@emnapi/runtime`, `@img/sharp-wasm32`, and `tslib`) in the local install tree, not declared app dependencies.
+- No repository ingestion, analyzer, PostgreSQL connection, schema, or AI provider was implemented.
 
 ### Build notes
 
@@ -83,7 +92,28 @@ Show that ingestion, analysis, exploration, search, progress reporting, and evid
 
 | Date | Prompt / task | Codex capabilities used | Checks and results | Follow-up / links |
 |---|---|---|---|---|
-| — | Not started. | — | — | — |
+| 2026-12-02 | Run scaffold lint, unit, type, production build, and HTTP smoke checks. | Local shell execution and test output inspection. | Final `npm run lint` passed. Final `npm test` passed: 1 test file and 1 test passed, without the earlier config-loader warning. Final `npm run typecheck` passed. `npm run build` passed; Next.js generated `/` and `/api/health` routes. A local production-server GET to `/api/health` returned `{"status":"ok","service":"repocompass"}`. | The first test attempt failed because Vitest's required Vite peer was not installed; added Vite and reran successfully. Renamed the config to `.mts` to remove the warning. The first attempted server invocation with forwarded flags failed due PowerShell argument forwarding; starting with `PORT=3017` and `HOSTNAME=127.0.0.1` set in PowerShell worked. Next.js changed `jsx` in `tsconfig.json` to `react-jsx` during build as required by its TypeScript setup. Generated `*.tsbuildinfo` files are ignored. |
+| 2026-12-03 | Validate the PostgreSQL connectivity milestone with automated mocks and the configured local PostgreSQL server. | ESLint, Vitest, TypeScript, Next.js production build, local HTTP requests, and metadata-only Git ignore checks. | `npm run lint` passed. `npm test` passed: 2 files, 3 tests. `npm run typecheck` passed. `npm run build` passed and lists `/api/health/database` as a dynamic Node route. The initial HTTP smoke check without `DATABASE_URL` returned the generic 503 response and made no connection. After `.env.local` was configured, the production HTTP GET returned 200 with `{"status":"ok","database":"available"}`; the handler executed read-only `SELECT 1 AS connected`. `.env.local` exists and is ignored by `.gitignore`; its contents were not displayed or manually inspected. Next.js loaded it at runtime for the connection check. | Live connectivity is confirmed. Automated tests still mock the pool and need no database. No database table or schema was created. |
+
+#### Test and verification commands
+
+```text
+npm run lint
+npm test
+npm run typecheck
+npm run build
+npm install
+git check-ignore -v --no-index .env.local
+node -e "fetch('http://127.0.0.1:3017/api/health/database').then(async r => { console.log('HTTP', r.status); console.log(await r.text()); })"
+$env:PORT='3018'; $env:HOSTNAME='127.0.0.1'; npm run start
+node -e "fetch('http://127.0.0.1:3018/api/health/database').then(async r => { const body = await r.text(); console.log('HTTP', r.status); console.log(body); if (r.status !== 200) process.exitCode = 1; })"
+Move-Item -LiteralPath vitest.config.ts -Destination vitest.config.mts
+npm prune --legacy-peer-deps --no-audit --no-fund
+$env:PORT='3017'; $env:HOSTNAME='127.0.0.1'; npm run start
+Invoke-RestMethod -Uri 'http://127.0.0.1:3017/api/health' -Method Get
+```
+
+The production server was stopped after the local HTTP check. No database-backed checks apply yet.
 
 ### Coverage notes
 
@@ -99,7 +129,7 @@ Review implementation quality, security boundaries, reliability, usability, and 
 
 | Date | Review scope / prompt | Codex capabilities or reviewers | Findings by priority | Resolutions / links |
 |---|---|---|---|---|
-| — | Not started. | — | — | — |
+| 2026-12-03 | Review the initial scaffold, lockfile consistency, ignore and environment files, setup instructions, app routes, test/tooling configuration, TypeScript/Next.js/ESLint configuration, and Stage 3 evidence; investigate the three reported extraneous packages. | Local source/config review, installed Next.js documentation review, npm dependency-tree and lockfile inspection, npm dry-run checks, and lint/test/type checks. | No blocking correctness or safety issues found. The lockfile root matches `package.json`. Next.js documents ESLint 10 support but notes bundled plugins may still emit peer warnings; npm install dry runs emit these warnings and succeed, while lint passes. `@img/sharp-wasm32` is an optional Sharp platform package brought in through Next.js's optional `sharp` dependency; `@emnapi/runtime` and `tslib` support that WASM package. They are optional/transitive artifacts, not declared RepoCompass dependencies. | No scaffold/package change recommended. If warning-free installation becomes a priority, consider ESLint 9 until the bundled plugin peer ranges include ESLint 10. `npm install --dry-run --ignore-scripts --no-audit --no-fund` and `npm ci --dry-run --ignore-scripts --no-audit --no-fund` exited successfully. `npm run lint`, `npm test` (1 test passed), `npm run typecheck`, and `git diff --check` passed. Next.js had appended its generated agent guidance to `AGENTS.md` during the earlier build; retained as intended. |
 
 ### Review topics
 
@@ -121,6 +151,8 @@ Keep project instructions, architecture, implementation steps, setup guidance, a
 | Date | Prompt / task | Codex capabilities used | Documents updated | Review / links |
 |---|---|---|---|---|
 | 2026-12-02 | Prepare the approved initial project documentation before application implementation. | Workspace file creation and documentation drafting. | `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/EVIDENCE_PACK.md`. | Initial documentation set; pending user review. |
+| 2026-12-02 | Document how to install and run the initial app, use the health check, run checks, and start the production server on a persistent Node.js host; record the actual Build and Test work. | README and evidence-pack authoring. | `README.md`; updated Stage 3 and Stage 4 evidence in this pack. | Commands are recorded from the current scaffold; database setup remains pending because database integration is not implemented. |
+| 2026-12-03 | Document the PostgreSQL connection setup and security boundary without recording local credentials. | README, architecture, project-instruction, and evidence-pack updates. | `.env.example`, `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, and this pack. | `.env.local` remains a local ignored file; no password or connection value was copied into documentation. |
 
 ### Documentation checklist
 
@@ -128,7 +160,9 @@ Keep project instructions, architecture, implementation steps, setup guidance, a
 - [x] Initial architecture and technical decisions.
 - [x] One-month implementation milestones.
 - [x] Living evidence structure for all eight challenge stages.
-- [ ] Exact local commands after package scripts and migrations exist.
+- [x] Scaffold setup and check commands in the root README.
+- [x] DATABASE_URL local setup and safe connectivity check instructions.
+- [ ] Database schema and migration application commands when the first SQL migration is approved.
 - [ ] Deployment runbook after the persistent host is selected.
 
 ## Stage 7 — Ship

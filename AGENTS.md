@@ -35,6 +35,14 @@ Keep later capabilities—execution-flow tracing, architecture diagram generatio
 - Follow established project conventions and make focused changes.
 - Add or update tests when implementation behavior changes; document how to run relevant checks.
 
+## Database integration
+
+- Read the database connection string only from `DATABASE_URL` and use the shared pool in `src/lib/db/pool.ts`; do not create a pool per request.
+- Keep `.env.local` and all real credentials out of Git. Never log a connection string or raw database error, and never return either to a client.
+- Use parameterized values for SQL queries.
+- Keep schema changes in numbered SQL migrations under `db/migrations/`. Do not add an ORM or migration framework without an approved need.
+- Do not make ad hoc schema changes outside a reviewed migration.
+
 ## Challenge documentation
 
 - Keep `docs/ARCHITECTURE.md` current when technical decisions change.
@@ -45,3 +53,21 @@ Keep later capabilities—execution-flow tracing, architecture diagram generatio
 ## Completion notes
 
 When reporting a change, summarize what changed, relevant decisions, tests or checks performed and their outcomes, and any known unfinished work or risks.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

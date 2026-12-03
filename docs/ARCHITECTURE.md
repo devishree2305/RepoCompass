@@ -50,6 +50,12 @@ The application owns the initial HTTP interface and indexing runner. Indexing jo
 
 The first schema should cover repositories, indexing jobs/status, files, detected languages, symbols, imports/dependency edges, and evidence references for explanations. Exact tables and indexes will be refined during implementation and documented alongside migrations. Search should use PostgreSQL capabilities initially; a separate search engine or vector store is not part of the MVP.
 
+## PostgreSQL connection boundary
+
+The application uses the `pg` driver through one lazily initialized, reusable `Pool` in `src/lib/db/pool.ts`. It reads its connection string exclusively from `DATABASE_URL`, uses a small bounded pool and a connection timeout, and runs only in the Next.js Node.js runtime. The database health route performs a read-only `SELECT 1`; it returns generic availability status and never exposes connection details or raw errors. The existing app health endpoint remains independent of database availability.
+
+Local credentials belong in the ignored root `.env.local`; `.env.example` contains only a fake password placeholder and the expected local database/user/host/port. No tables or schemas are created in the connectivity milestone. Future schema changes belong in numbered SQL migrations under `db/migrations/`, applied explicitly with `psql` and stop-on-error enabled. No ORM or migration framework is part of this plan.
+
 ## Safety and limits
 
 - Treat repository contents as untrusted input and never execute them.
