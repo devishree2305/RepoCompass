@@ -6,6 +6,8 @@ import {
 const GITHUB_API_ORIGIN = "https://api.github.com";
 const GITHUB_API_VERSION = "2022-11-28";
 const DEFAULT_REQUEST_TIMEOUT_MS = 8_000;
+const MAX_API_RESPONSE_BYTES = 16 * 1024 * 1024;
+const BASE64_JSON_OVERHEAD_BYTES = 4 * 1024;
 const SHA_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 
 export type GitHubApiErrorCode =
@@ -19,7 +21,10 @@ export type GitHubApiErrorCode =
   | "redirect_rejected"
   | "upstream_error"
   | "invalid_response"
-  | "truncated_tree";
+  | "truncated_tree"
+  | "blob_not_found"
+  | "blob_too_large"
+  | "response_too_large";
 
 const SAFE_ERROR_MESSAGES: Record<GitHubApiErrorCode, string> = {
   repository_not_found: "The public GitHub repository was not found.",
@@ -33,6 +38,9 @@ const SAFE_ERROR_MESSAGES: Record<GitHubApiErrorCode, string> = {
   upstream_error: "GitHub returned an unsuccessful response.",
   invalid_response: "GitHub returned an invalid response.",
   truncated_tree: "The GitHub repository tree is too large to retrieve completely.",
+  blob_not_found: "The GitHub repository file blob was not found.",
+  blob_too_large: "The GitHub repository file exceeds the allowed size.",
+  response_too_large: "GitHub returned a response larger than the allowed limit.",
 };
 
 export class GitHubApiError extends Error {
@@ -82,6 +90,7 @@ export interface GitHubTree {
 export interface GitHubClientOptions {
   fetch?: typeof fetch;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 interface GitHubRepositoryResponse {
@@ -105,6 +114,13 @@ interface GitHubTreeResponse {
   tree: GitHubTreeEntry[];
 }
 
+interface GitHubBlobResponse {
+  sha: string;
+  size: number;
+  encoding: "base64";
+  content: string;
+}
+
 /** Create a public, read-only client. Fetch injection keeps it deterministic in tests. */
 export function createGitHubClient(options: GitHubClientOptions = {}) {
   const fetchImpl = options.fetch ?? fetch;
@@ -116,10 +132,15 @@ export function createGitHubClient(options: GitHubClientOptions = {}) {
 
   async function requestJson<T>(
     url: string,
-    notFoundCode: "repository_not_found" | "ref_not_found",
+    notFoundCode: "repository_not_found" | "ref_not_found" | "blob_not_found",
+    maxResponseBytes = MAX_API_RESPONSE_BYTES,
   ): Promise<T> {
+    assertResponseLimit(maxResponseBytes);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const requestSignal = options.signal
+      ? AbortSignal.any([controller.signal, options.signal])
+      : controller.signal;
 
     try {
       let response: Response;
@@ -132,42 +153,59 @@ export function createGitHubClient(options: GitHubClientOptions = {}) {
             "User-Agent": "RepoCompass",
           },
           redirect: "manual",
-          signal: controller.signal,
+          signal: requestSignal,
         });
       } catch (error) {
-        if (controller.signal.aborted || isTimeoutError(error)) {
+        if (requestSignal.aborted || isTimeoutError(error)) {
           throw new GitHubApiError("timeout");
         }
         throw new GitHubApiError("network_error");
       }
 
       if (response.status >= 300 && response.status < 400) {
+        await cancelResponseBody(response);
         throw new GitHubApiError("redirect_rejected", { statusCode: response.status });
       }
 
       if (response.status === 404) {
+        await cancelResponseBody(response);
         throw new GitHubApiError(notFoundCode, { statusCode: response.status });
       }
 
       if (response.status === 403 || response.status === 429) {
         const retryAfterSeconds = getRetryAfterSeconds(response.headers);
         if (response.status === 429 || retryAfterSeconds !== undefined) {
+          await cancelResponseBody(response);
           throw new GitHubApiError("rate_limited", {
             statusCode: response.status,
             retryAfterSeconds: retryAfterSeconds ?? 60,
           });
         }
+        await cancelResponseBody(response);
         throw new GitHubApiError("forbidden", { statusCode: response.status });
       }
 
       if (!response.ok) {
+        await cancelResponseBody(response);
         throw new GitHubApiError("upstream_error", { statusCode: response.status });
       }
 
+      let body: Buffer;
       try {
-        return (await response.json()) as T;
+        body = await readBodyBounded(response, maxResponseBytes);
       } catch (error) {
-        if (controller.signal.aborted || isTimeoutError(error)) {
+        if (error instanceof GitHubApiError) throw error;
+        if (requestSignal.aborted || isTimeoutError(error)) {
+          throw new GitHubApiError("timeout");
+        }
+        throw new GitHubApiError("network_error");
+      }
+
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(body);
+        return JSON.parse(text) as T;
+      } catch (error) {
+        if (requestSignal.aborted || isTimeoutError(error)) {
           throw new GitHubApiError("timeout");
         }
         throw new GitHubApiError("invalid_response", { statusCode: response.status });
@@ -240,6 +278,54 @@ export function createGitHubClient(options: GitHubClientOptions = {}) {
 
       return { sha: payload.sha, entries: payload.tree };
     },
+
+    /** Retrieve one Git blob without allowing the API response to grow unbounded. */
+    async getBlob(
+      repository: ParsedRepositoryUrl,
+      blobSha: string,
+      options: { maxBytes: number; expectedSize?: number },
+    ): Promise<Buffer> {
+      if (!isSha(blobSha) || !Number.isSafeInteger(options.maxBytes) || options.maxBytes < 0) {
+        throw new GitHubApiError("invalid_response");
+      }
+      if (
+        options.expectedSize !== undefined &&
+        (!Number.isSafeInteger(options.expectedSize) || options.expectedSize < 0)
+      ) {
+        throw new GitHubApiError("invalid_response");
+      }
+      if (options.expectedSize !== undefined && options.expectedSize > options.maxBytes) {
+        throw new GitHubApiError("blob_too_large");
+      }
+
+      const maxResponseBytes = Math.ceil(options.maxBytes / 3) * 4 + BASE64_JSON_OVERHEAD_BYTES;
+      assertResponseLimit(maxResponseBytes);
+      const url = `${repositoryEndpoint(repository)}/git/blobs/${encodeURIComponent(blobSha)}`;
+      const payload = await requestJson<unknown>(url, "blob_not_found", maxResponseBytes);
+      if (!isBlobResponse(payload) || payload.sha.toLowerCase() !== blobSha.toLowerCase()) {
+        throw new GitHubApiError("invalid_response");
+      }
+      if (payload.size > options.maxBytes) {
+        throw new GitHubApiError("blob_too_large");
+      }
+      if (options.expectedSize !== undefined && payload.size !== options.expectedSize) {
+        throw new GitHubApiError("invalid_response");
+      }
+
+      const compactBase64 = payload.content.replace(/[\r\n]/g, "");
+      if (!isCanonicalBase64(compactBase64)) {
+        throw new GitHubApiError("invalid_response");
+      }
+      const bytes = Buffer.from(compactBase64, "base64");
+      if (
+        bytes.toString("base64") !== compactBase64 ||
+        bytes.byteLength !== payload.size ||
+        bytes.byteLength > options.maxBytes
+      ) {
+        throw new GitHubApiError(bytes.byteLength > options.maxBytes ? "blob_too_large" : "invalid_response");
+      }
+      return bytes;
+    },
   };
 }
 
@@ -296,6 +382,68 @@ function isTreeEntry(value: unknown): value is GitHubTreeEntry {
     (value.size === undefined ||
       (Number.isSafeInteger(value.size) && (value.size as number) >= 0))
   );
+}
+
+function isBlobResponse(value: unknown): value is GitHubBlobResponse {
+  return (
+    isRecord(value) &&
+    isSha(value.sha) &&
+    Number.isSafeInteger(value.size) &&
+    (value.size as number) >= 0 &&
+    value.encoding === "base64" &&
+    typeof value.content === "string"
+  );
+}
+
+function isCanonicalBase64(value: string): boolean {
+  return (
+    value.length % 4 === 0 &&
+    /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+  );
+}
+
+async function readBodyBounded(response: Response, maximumBytes: number): Promise<Buffer> {
+  const contentLength = response.headers.get("content-length");
+  if (contentLength && /^\d+$/.test(contentLength) && Number(contentLength) > maximumBytes) {
+    await cancelResponseBody(response);
+    throw new GitHubApiError("response_too_large");
+  }
+
+  if (!response.body) return Buffer.alloc(0);
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let receivedBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      receivedBytes += value.byteLength;
+      if (receivedBytes > maximumBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new GitHubApiError("response_too_large");
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return Buffer.concat(chunks, receivedBytes);
+}
+
+async function cancelResponseBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Discard cleanup errors; callers receive only the sanitized request result.
+  }
+}
+
+function assertResponseLimit(value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_API_RESPONSE_BYTES) {
+    throw new RangeError("GitHub response size limit is outside the supported range.");
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

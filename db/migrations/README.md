@@ -21,3 +21,20 @@ Migrations are intended to fail if their schema objects already exist; do not re
 Extensions are normalized to lowercase and include the leading dot (for example, `.ts`); extensionless files use `NULL`.
 
 The schema stores bounded eligible text content and its SHA-256 hash when available. Ingestion remains responsible for repository/file size limits, path normalization, excluding binary/generated/vendored content, and deciding which content is safe to retain. No migration should be applied as part of a build or test command.
+
+## Opt-in PostgreSQL integration tests
+
+The default `npm test` suite is isolated and does not connect to PostgreSQL. The optional `npm run test:integration` suite exercises PostgreSQL locking, claims, lifecycle transactions, recovery, and successful-snapshot selection against a dedicated disposable database. It must never target the development database.
+
+Create a separate database named exactly `repocompass_test` and a test-only PostgreSQL role with permissions limited to that database. Configure the role's credentials using a protected PostgreSQL password file/service or a local environment variable; do not put real credentials in committed files or shell history. Apply the initial migration to this database only, using the secure `psql` connection procedure above. Do not use the application's development database for these tests.
+
+In PowerShell, set `REPOCOMPASS_TEST_DATABASE_URL` in the current shell to the dedicated database URL (replace the example credentials locally; URL-encode reserved characters):
+
+```powershell
+$env:REPOCOMPASS_TEST_DATABASE_URL = 'postgresql://repocompass_test_user:<encoded-password>@localhost:5432/repocompass_test'
+npm run test:integration
+```
+
+The suite requires this explicit variable, accepts only the exact `repocompass_test` database name, refuses a target matching `DATABASE_URL` when that variable is present in the process environment, verifies `current_database()` before tests, and checks that all three migration tables exist. It does not load `.env.local` and never falls back to `DATABASE_URL`. It creates uniquely named fixture repositories and deletes only those fixture repository UUIDs after each test; the schema's cascades remove their fixture jobs and files. Treat this database as disposable and do not store unrelated data in it.
+
+On 2026-12-06, the user reported that the dedicated `repocompass_test` database was created on PostgreSQL 19, this migration was applied there, and all six live integration tests passed in 1.12 seconds. Development database row counts were 0/0/0 before and after the run, and the test connection environment variable was cleared afterward. This is user-performed live validation; Codex did not execute the integration suite or connect to either database. The suite remains opt-in.

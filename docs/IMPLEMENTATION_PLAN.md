@@ -20,9 +20,14 @@ Status labels distinguish implemented foundations from the complete product capa
 
 - **Completed:** strictly parse public GitHub repository URLs and a separately supplied optional ref; retrieve public repository metadata, resolve a commit, and fetch its recursive tree through the fixed GitHub REST API host.
 - **Completed:** transactionally upsert repository metadata and create a queued indexing job with the requested ref and resolved commit SHA. The database partial unique index prevents multiple active jobs per repository.
-- **Planned:** add the indexing worker/runner, bounded source-file retrieval, supported-file filtering, file snapshot persistence, progress updates, and failure recovery.
+- **Completed:** select safe repository blobs, validate POSIX paths, classify file types and common languages, exclude symlinks/submodules/generated/dependency/binary/oversized/secret-oriented files, strictly validate UTF-8, screen common secret patterns, and hash accepted raw bytes with SHA-256.
+- **Completed:** retrieve individual GitHub blobs by SHA with fixed-host requests, response-size caps, strict base64/metadata validation, redirect rejection, timeouts, and sanitized errors.
+- **Completed:** add database lifecycle primitives for atomic `FOR UPDATE SKIP LOCKED` job claims, valid state transitions, transactional file-batch persistence/progress, sanitized terminal failures, and lock-session-guarded interrupted-job recovery. Existing successful snapshots remain untouched, and failed-job file rows are retained.
+- **Completed:** orchestrate bounded tree/blob processing with database lifecycle operations. The single-process worker acquires a dedicated-session PostgreSQL advisory lock before recovery and processing, enforces a five-minute job deadline and concurrency-four blob batches, stops on lock loss, and supports graceful SIGINT/SIGTERM shutdown.
+- **Completed:** start the worker through the Next.js Node.js instrumentation hook, with test/production-build guards and process-wide duplicate-initialization protection.
 - **Planned:** add API routes to submit and inspect indexing requests, with clear responses for invalid/nonexistent repositories, GitHub errors, duplicate active jobs, and interrupted work.
-- **Planned:** enforce documented limits on file count, per-file and aggregate size, and total indexing work.
+- **Completed in the selection utility:** default bounds of 10,000 tree entries, 1,000 selected blobs, 256 KiB per file, and 20 MiB aggregate selected size. Per-file oversize is an intentional exclusion; tree, selected-blob, aggregate-size, and malformed-tree results are job-level failures.
+- **Completed in worker:** enforce an overall five-minute processing deadline and map selection, GitHub, lock-loss, and persistence errors to sanitized lifecycle codes. API response propagation remains planned with the API routes.
 
 ### 3. JavaScript and TypeScript analysis — **Planned**
 
@@ -48,7 +53,8 @@ Status labels distinguish implemented foundations from the complete product capa
 
 ### 6. Test, review, and release readiness — **In progress**
 
-- **Completed to date:** focused mocked tests for GitHub URL/client behavior and transactional persistence, plus scaffold and database connectivity checks. See the dated outcomes in `docs/EVIDENCE_PACK.md`; tests do not yet exercise a complete ingestion workflow or live persistence concurrency.
+- **Completed to date:** focused mocked tests for GitHub URL/client behavior, secure file selection, transactional repository/job persistence, database lifecycle primitives, worker lock/recovery/orchestration/deadline/shutdown behavior, and instrumentation gating, plus scaffold and database connectivity checks. See the dated outcomes in `docs/EVIDENCE_PACK.md`; tests do not yet exercise a full API-to-worker workflow.
+- **Completed:** add an opt-in PostgreSQL integration suite for actual advisory-lock exclusion, concurrent `SKIP LOCKED` claims, transaction rollback, recovery, status/progress transitions, and successful-snapshot preservation. It requires an explicit `REPOCOMPASS_TEST_DATABASE_URL` to a dedicated `repocompass_test` database and refuses the process `DATABASE_URL` target when equal. Exact isolated setup is documented in `db/migrations/README.md`. The user reports manually applying the existing migration to the dedicated PostgreSQL 19 test database and passing all six live integration tests in 1.12 seconds; development database row counts were 0/0/0 before and after. Codex did not execute the live integration suite.
 - **Planned:** test ingestion limits and state transitions, analyzers, dependency extraction, search, and evidence references.
 - Exercise representative JavaScript and TypeScript repositories and document coverage gaps.
 - Review security boundaries, failure states, query performance, and persistent-runtime assumptions.
@@ -80,6 +86,6 @@ The application scaffold, PostgreSQL connectivity, and initial migration are pre
 4. Apply the initial schema once, using the protected `psql` connection approach and command documented in `db/migrations/README.md`. The migration is not run automatically by the application.
 5. Start the development server with `npm run dev`. The homepage is at `http://localhost:3000`; liveness and database connectivity checks are `/api/health` and `/api/health/database`.
 
-Available package scripts in `package.json` are `npm run dev`, `npm run build`, `npm start`, `npm run lint`, `npm test`, `npm run test:watch`, and `npm run typecheck`. Run the quality checks with `npm run lint`, `npm test`, `npm run typecheck`, and `npm run build`.
+Available package scripts in `package.json` are `npm run dev`, `npm run build`, `npm start`, `npm run lint`, `npm test`, `npm run test:watch`, `npm run test:integration`, and `npm run typecheck`. The default `npm test` suite is database-free. Run the opt-in PostgreSQL suite only against a separately provisioned and migrated `repocompass_test` database as described in `db/migrations/README.md`.
 
-The GitHub URL parser/API client and transactional repository/job persistence exist, but the worker, ingestion routes, file fetching, analysis, and UI are not yet implemented. Local baseline development does not require Redis, BullMQ, pgvector, or an AI-provider key. Deploy the eventual in-process indexing runner on a persistent Node.js runtime, not a serverless runtime that may terminate background work.
+The GitHub URL parser/API client, transactional repository/job persistence, and in-process worker exist, but ingestion routes, analysis, and UI are not yet implemented. Local baseline development does not require Redis, BullMQ, pgvector, or an AI-provider key. Run the worker on a persistent Node.js runtime, not a serverless runtime that may terminate background work.

@@ -27,6 +27,19 @@ function repositoryPayload(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function blobPayload(
+  bytes: Uint8Array,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    sha: "c".repeat(40),
+    size: bytes.byteLength,
+    encoding: "base64",
+    content: Buffer.from(bytes).toString("base64"),
+    ...overrides,
+  };
+}
+
 describe("GitHub REST client", () => {
   it("retrieves and validates public repository metadata from the fixed API host", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(repositoryPayload()));
@@ -198,13 +211,20 @@ describe("GitHub REST client", () => {
         ok: true,
         status: 200,
         headers: new Headers(),
-        json: () =>
-          new Promise((_resolve, reject) => {
-            signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), {
-              once: true,
-            });
+        body: {
+          getReader: () => ({
+            read: () =>
+              new Promise((_resolve, reject) => {
+                signal.addEventListener(
+                  "abort",
+                  () => reject(new DOMException("Aborted", "AbortError")),
+                  { once: true },
+                );
+              }),
+            releaseLock: vi.fn(),
           }),
-      } as Response;
+        },
+      } as unknown as Response;
       return Promise.resolve(response);
     });
     const client = createGitHubClient({ fetch: fetchMock, timeoutMs: 5 });
@@ -251,6 +271,191 @@ describe("GitHub REST client", () => {
     await expect(client.getRepository(repository)).rejects.toMatchObject({
       code: "upstream_error",
       statusCode: 503,
+    });
+  });
+
+  describe("getBlob", () => {
+    it("retrieves a blob by its SHA from the fixed API host and validates its decoded size", async () => {
+      const bytes = new TextEncoder().encode("hello");
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(blobPayload(bytes)));
+      const client = createGitHubClient({ fetch: fetchMock });
+
+      await expect(
+        client.getBlob(repository, "c".repeat(40), { maxBytes: 5, expectedSize: 5 }),
+      ).resolves.toEqual(Buffer.from(bytes));
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        "https://api.github.com/repos/facebook/react/git/blobs/cccccccccccccccccccccccccccccccccccccccc",
+      );
+      expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "GET", redirect: "manual" });
+    });
+
+    it("accepts GitHub's line-wrapped base64 and the exact maximum file boundary", async () => {
+      const bytes = new TextEncoder().encode("abcd");
+      const base64 = Buffer.from(bytes).toString("base64");
+      const client = createGitHubClient({
+        fetch: vi.fn<typeof fetch>().mockResolvedValue(
+          jsonResponse(blobPayload(bytes, { content: `${base64.slice(0, 4)}\n${base64.slice(4)}` })),
+        ),
+      });
+
+      await expect(
+        client.getBlob(repository, "c".repeat(40), { maxBytes: 4, expectedSize: 4 }),
+      ).resolves.toEqual(Buffer.from(bytes));
+    });
+
+    it.each(["YQ===", "Y Q==", "YQ==junk", "YQ=", "!!!!"])(
+      "rejects malformed or non-canonical base64 %s",
+      async (content) => {
+        const client = createGitHubClient({
+          fetch: vi.fn<typeof fetch>().mockResolvedValue(
+            jsonResponse(blobPayload(new Uint8Array([0x61]), { content })),
+          ),
+        });
+        await expect(
+          client.getBlob(repository, "c".repeat(40), { maxBytes: 10, expectedSize: 1 }),
+        ).rejects.toMatchObject({ code: "invalid_response" });
+      },
+    );
+
+    it("rejects malformed blob shapes, wrong SHA, and size mismatches", async () => {
+      const bytes = new Uint8Array([0x61]);
+      for (const payload of [
+        blobPayload(bytes, { encoding: "utf8" }),
+        blobPayload(bytes, { sha: "d".repeat(40) }),
+        blobPayload(bytes, { size: 2 }),
+      ]) {
+        const client = createGitHubClient({
+          fetch: vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(payload)),
+        });
+        await expect(
+          client.getBlob(repository, "c".repeat(40), { maxBytes: 10, expectedSize: 1 }),
+        ).rejects.toMatchObject({ code: "invalid_response" });
+      }
+    });
+
+    it("rejects a blob larger than the requested file limit", async () => {
+      const bytes = new TextEncoder().encode("too large");
+      const client = createGitHubClient({
+        fetch: vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(blobPayload(bytes))),
+      });
+
+      await expect(
+        client.getBlob(repository, "c".repeat(40), { maxBytes: 4 }),
+      ).rejects.toMatchObject({ code: "blob_too_large" });
+    });
+
+    it("bounds both declared and streamed response bodies", async () => {
+      const declaredSizeClient = createGitHubClient({
+        fetch: vi.fn<typeof fetch>().mockResolvedValue(
+          new Response("{}", {
+            status: 200,
+            headers: { "Content-Length": "5000" },
+          }),
+        ),
+      });
+      await expect(
+        declaredSizeClient.getBlob(repository, "c".repeat(40), { maxBytes: 1 }),
+      ).rejects.toMatchObject({ code: "response_too_large" });
+
+      const oversizedJson = JSON.stringify(blobPayload(new Uint8Array(), { content: "A".repeat(5_000) }));
+      const streamedSizeClient = createGitHubClient({
+        fetch: vi.fn<typeof fetch>().mockResolvedValue(new Response(oversizedJson, { status: 200 })),
+      });
+      await expect(
+        streamedSizeClient.getBlob(repository, "c".repeat(40), { maxBytes: 1 }),
+      ).rejects.toMatchObject({ code: "response_too_large" });
+    });
+
+    it("rejects redirects and never follows their locations", async () => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response(null, { status: 302, headers: { Location: "http://127.0.0.1" } }));
+      const client = createGitHubClient({ fetch: fetchMock });
+
+      await expect(
+        client.getBlob(repository, "c".repeat(40), { maxBytes: 1 }),
+      ).rejects.toMatchObject({ code: "redirect_rejected" });
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: "manual" });
+    });
+
+    it("maps missing blobs and rate limits to sanitized errors", async () => {
+      const missing = createGitHubClient({
+        fetch: vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 404 })),
+      });
+      await expect(missing.getBlob(repository, "c".repeat(40), { maxBytes: 10 })).rejects.toMatchObject({
+        code: "blob_not_found",
+      });
+
+      const limited = createGitHubClient({
+        fetch: vi.fn<typeof fetch>().mockResolvedValue(
+          new Response(null, { status: 429, headers: { "Retry-After": "7" } }),
+        ),
+      });
+      await expect(limited.getBlob(repository, "c".repeat(40), { maxBytes: 10 })).rejects.toMatchObject({
+        code: "rate_limited",
+        retryAfterSeconds: 7,
+      });
+    });
+
+    it("rejects invalid blob SHAs before making a request", async () => {
+      const fetchMock = vi.fn<typeof fetch>();
+      const client = createGitHubClient({ fetch: fetchMock });
+
+      await expect(client.getBlob(repository, "../../etc/passwd", { maxBytes: 10 })).rejects.toMatchObject({
+        code: "invalid_response",
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("enforces the request timeout while reading a blob response body", async () => {
+      const fetchMock = vi.fn<typeof fetch>((_input, init) => {
+        const signal = init?.signal as AbortSignal;
+        const response = {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          body: {
+            getReader: () => ({
+              read: () =>
+                new Promise((_resolve, reject) => {
+                  signal.addEventListener(
+                    "abort",
+                    () => reject(new DOMException("Aborted", "AbortError")),
+                    { once: true },
+                  );
+                }),
+              releaseLock: vi.fn(),
+            }),
+          },
+        } as unknown as Response;
+        return Promise.resolve(response);
+      });
+      const client = createGitHubClient({ fetch: fetchMock, timeoutMs: 5 });
+
+      await expect(
+        client.getBlob(repository, "c".repeat(40), { maxBytes: 10 }),
+      ).rejects.toMatchObject({ code: "timeout" });
+    });
+
+    it("honors a caller-provided abort signal for active GitHub requests", async () => {
+      const controller = new AbortController();
+      const fetchMock = vi.fn<typeof fetch>((_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
+        }),
+      );
+      const client = createGitHubClient({ fetch: fetchMock, signal: controller.signal });
+      const pending = client.getBlob(repository, "c".repeat(40), { maxBytes: 10 });
+      controller.abort();
+
+      await expect(pending).rejects.toMatchObject({ code: "timeout" });
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(fetchMock.mock.calls[0][1]?.signal).not.toBe(controller.signal);
     });
   });
 });
