@@ -2,6 +2,7 @@ const MAX_REPOSITORY_URL_LENGTH = 2_048;
 export const MAX_REPOSITORY_REF_LENGTH = 255;
 
 const REPOSITORY_SEGMENT_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
+const FORBIDDEN_REF_CHARACTERS = new Set(["~", "^", ":", "?", "*", "[", "]", "\\"]);
 
 export class RepositoryUrlError extends Error {
   constructor(message = "The repository URL or ref is invalid.") {
@@ -99,7 +100,16 @@ export function parseRepositoryRef(value: unknown): string | null {
     value.length === 0 ||
     value.length > MAX_REPOSITORY_REF_LENGTH ||
     value !== value.trim() ||
-    /[\u0000-\u001f\u007f]/.test(value)
+    /[\u0000-\u0020\u007f]/.test(value) ||
+    [...value].some((character) => FORBIDDEN_REF_CHARACTERS.has(character)) ||
+    value === "@" ||
+    value.startsWith("/") ||
+    value.endsWith("/") ||
+    value.endsWith(".") ||
+    value.includes("//") ||
+    value.includes("..") ||
+    value.includes("@{") ||
+    value.split("/").some((component) => component.startsWith(".") || component.toLowerCase().endsWith(".lock"))
   ) {
     throw new RepositoryUrlError("The repository ref is invalid.");
   }

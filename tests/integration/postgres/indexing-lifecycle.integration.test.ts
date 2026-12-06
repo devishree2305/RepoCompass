@@ -12,6 +12,8 @@ import {
   type IndexingFileBatchItem,
 } from "../../../src/lib/indexing/lifecycle";
 import { acquireIndexingWorkerLock } from "../../../src/lib/indexing/worker-lock";
+import { findActiveIndexingJobByGitHubId, getIndexingJobById, listRepositoryIndexingJobsPage } from "../../../src/lib/indexing/queries";
+import { getRepositoryById, listRepositoriesPage } from "../../../src/lib/repositories/queries";
 
 const connectionString = assertDedicatedIntegrationDatabaseUrl(
   process.env.REPOCOMPASS_TEST_DATABASE_URL,
@@ -59,7 +61,7 @@ async function createRepository(): Promise<string> {
   const suffix = id.replaceAll("-", "").slice(0, 12);
   const owner = `integration-${suffix}`;
   const name = `fixture-${suffix}`;
-  const githubRepoId = `${Date.now()}${String(Math.floor(Math.random() * 10_000)).padStart(4, "0")}`;
+  const githubRepoId = `${String(Date.now()).slice(-9)}${String(Math.floor(Math.random() * 10_000)).padStart(4, "0")}`;
   await db().query(
     `INSERT INTO repositories (id, github_repo_id, owner, name, canonical_full_name)
      VALUES ($1, $2, $3, $4, $5)`,
@@ -268,5 +270,46 @@ describe("PostgreSQL indexing lifecycle integration", () => {
       [newerFailed],
     );
     expect(partial.rows[0]).toEqual({ status: "failed", file_count: "1" });
+  });
+
+  it("paginates repositories and job history across identical microsecond timestamps", async () => {
+    const firstRepository = await createRepository();
+    const secondRepository = await createRepository();
+    const exactTime = "9998-01-02T03:04:05.123456Z";
+    await db().query("UPDATE repositories SET created_at = $1::timestamptz WHERE id = ANY($2::uuid[])", [exactTime, [firstRepository, secondRepository]]);
+
+    const firstPage = await listRepositoriesPage({ limit: 1, cursor: null }, db());
+    expect(firstPage.items).toHaveLength(1);
+    expect(firstPage.nextCursor).toBeTruthy();
+    const secondPage = await listRepositoriesPage({ limit: 1, cursor: (await import("../../../src/lib/api/pagination")).decodeCursor(firstPage.nextCursor!) }, db());
+    expect(secondPage.items).toHaveLength(1);
+    expect(secondPage.items[0].id).not.toBe(firstPage.items[0].id);
+    expect(secondPage.nextCursor).toBeNull();
+
+    const jobA = await createJob(firstRepository, { status: "failed", createdAt: exactTime });
+    const jobB = await createJob(firstRepository, { status: "failed", createdAt: exactTime });
+    const jobsPage = await listRepositoryIndexingJobsPage({ repositoryId: firstRepository, limit: 1, cursor: null }, db());
+    expect(jobsPage.items).toHaveLength(1);
+    const pagination = await import("../../../src/lib/api/pagination");
+    const nextJobs = await listRepositoryIndexingJobsPage({ repositoryId: firstRepository, limit: 1, cursor: pagination.decodeCursor(jobsPage.nextCursor!) }, db());
+    expect(new Set([jobsPage.items[0].id, nextJobs.items[0].id])).toEqual(new Set([jobA, jobB]));
+  });
+
+  it("exposes active job lookup and preserves successful snapshot visibility during a newer attempt", async () => {
+    const repositoryId = await createRepository();
+    const olderSuccess = await createJob(repositoryId, {
+      status: "succeeded", filesTotal: 0, filesProcessed: 0, finishedAt: "2024-01-01T00:00:00Z",
+    });
+    const activeJob = await createJob(repositoryId, { status: "queued" });
+    const githubIdResult = await db().query<{ github_repo_id: string }>(
+      "SELECT github_repo_id::text FROM repositories WHERE id = $1", [repositoryId],
+    );
+    const githubId = Number(githubIdResult.rows[0]?.github_repo_id);
+    expect(await findActiveIndexingJobByGitHubId(githubId, { pool: db() })).toMatchObject({ id: activeJob, repositoryId, status: "queued" });
+    expect(await getIndexingJobById(activeJob, db())).toMatchObject({ id: activeJob, filesTotal: null, progressPercent: null });
+    expect(await getRepositoryById(repositoryId, db())).toMatchObject({
+      activeJob: { id: activeJob, status: "queued", progressPercent: null },
+      latestSuccessfulSnapshot: { jobId: olderSuccess, fileCount: 0 },
+    });
   });
 });

@@ -61,11 +61,34 @@ describe("parseRepositoryUrl", () => {
 describe("parseRepositoryRef", () => {
   it("keeps refs separate and allows a bounded branch or tag name", () => {
     expect(parseRepositoryRef("release/v1.2")).toBe("release/v1.2");
+    expect(parseRepositoryRef("feature/fix-parser")).toBe("feature/fix-parser");
+    expect(parseRepositoryRef("a".repeat(40))).toBe("a".repeat(40));
+    expect(parseRepositoryRef("b".repeat(64))).toBe("b".repeat(64));
     expect(parseRepositoryRef(undefined)).toBeNull();
     expect(parseRepositoryRef(null)).toBeNull();
   });
 
-  it.each(["", " main", "main ", "main\n", "a".repeat(MAX_REPOSITORY_REF_LENGTH + 1), 12, {}])(
+  it.each([
+    "",
+    " main",
+    "main ",
+    "main\n",
+    "../main",
+    "release..candidate",
+    "/main",
+    "main/",
+    "feature//nested",
+    "feature/.hidden",
+    "feature/secret.lock",
+    "name@{revision}",
+    "name~1",
+    "name^1",
+    "name?query",
+    "name\\nested",
+    "a".repeat(MAX_REPOSITORY_REF_LENGTH + 1),
+    12,
+    {},
+  ])(
     "rejects invalid refs: %s",
     (ref) => {
       expect(() => parseRepositoryRef(ref)).toThrow(RepositoryUrlError);
