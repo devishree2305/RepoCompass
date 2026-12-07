@@ -1,6 +1,6 @@
 # RepoCompass
 
-RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a Next.js homepage, health endpoints, public GitHub repository submission and read APIs, GitHub fetching and selection primitives, and an in-process worker that processes queued indexing jobs. Repository exploration UI and code analysis are not implemented yet.
+RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, and viewing repository status and snapshot summaries. The backend provides GitHub ingestion, a bounded in-process worker, and snapshot-pinned repository/file read APIs. Detailed file exploration, code analysis, search, and AI explanations are not implemented yet.
 
 ## Requirements
 
@@ -15,6 +15,10 @@ npm run dev
 ```
 
 Open <http://localhost:3000> for the homepage and <http://localhost:3000/api/health> for the health check. To run the indexing worker, configure PostgreSQL and apply the initial schema as described below before starting the app. The worker starts from Next.js instrumentation in the Node.js server runtime.
+
+The Overview page accepts a public GitHub repository URL and an optional branch, tag, or commit ref. Successful submissions navigate to the repository page while indexing continues in the background. The Repositories page loads real repository metadata from the read API and supports cursor-based pagination. Repository dashboards show the current job, requested ref, resolved commit, progress, timestamps, latest successful snapshot, and paginated indexing history. Active jobs are polled sequentially about every 1.5 seconds; transient failures back off to at most 8 seconds. Monitoring stops on completion, unmount, job change, or after 10 minutes. A monitoring timeout only pauses the browser monitor and never marks a job failed. Failed or in-progress attempts do not replace the latest successful snapshot. The interactive file tree/content viewer remains planned.
+
+The user reported successful browser submission and indexing of `octocat/Spoon-Knife` on December 7, 2026: default branch `main`, 3/3 files processed, 100% progress, succeeded status, and a latest successful snapshot. The user also reported that `Spoon-Knife` and `Hello-World` appeared in recent repositories. This verifies the completed browser flow; intermediate queued/running states were not reported as visually observed.
 
 ## PostgreSQL connection
 

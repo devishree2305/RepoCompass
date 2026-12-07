@@ -6,7 +6,7 @@ This document records the initial architecture for RepoCompass's one-month Repos
 
 ## Implementation status
 
-The implemented scaffold provides the Next.js homepage and health endpoints, PostgreSQL connectivity, the initial schema migration, strict GitHub repository URL/ref validation, bounded blob retrieval and secure file-selection utilities, transactional repository upsert plus queued indexing-job creation, database job-lifecycle primitives, a single-process indexing worker started by the Node.js instrumentation hook, repository submission/status APIs, and snapshot-pinned file-tree and file-content APIs. The user reports successful local production-server runs through repository submission, worker completion, tree reads, and file-content retrieval for one public repository. The interactive repository exploration UI, language analysis, search, and AI explanations remain planned; the architecture and data-flow sections below describe the intended MVP where those capabilities are not yet implemented.
+The implemented application includes the Next.js scaffold and health endpoints, PostgreSQL connectivity and schema, GitHub validation/client, secure bounded indexing worker, repository submission/status APIs, snapshot-pinned tree/content APIs, and (Milestones 5.3–5.4) a responsive application shell, repository intake/listing, repository dashboard, live job progress, and paginated indexing history. The user reports successful local production-server runs through repository submission, worker completion, tree reads, and file-content retrieval for one public repository. Detailed tree/content UI, language analysis, search, and AI explanations remain planned; the architecture and data-flow sections below describe the intended MVP where those capabilities are not yet implemented.
 
 ## MVP behavior
 
@@ -49,6 +49,20 @@ The application owns the initial HTTP interface and indexing runner. Indexing jo
 5. Shared analysis stages pass files to the matching language analyzer and persist extracted structure and relationships.
 6. The UI reads stored results, search matches, and indexing progress through application routes.
 7. An explanation use case gathers relevant indexed source evidence and invokes the provider interface. The result retains links or references to evidence. Provider selection is a later decision.
+
+## Application shell and repository intake
+
+The browser UI is a thin client of the existing same-origin APIs. `src/app/layout.tsx` owns shared metadata and the persistent `AppHeader`; the `/` overview combines public-repository intake with a compact real repository list, `/repositories` provides the full cursor-paginated list, and `/repositories/{repositoryId}` fetches the existing repository summary. Reusable client components live in `src/components/`; API request types, browser-safe URL/ref validation, fixed public error copy, and list de-duplication live in `src/lib/client/repositories.ts`. Server database, GitHub, and persistence modules are not imported into client components.
+
+The intake form submits the existing `POST /api/repositories` contract and navigates to the repository page on `202`. A component-local gate prevents overlapping submissions and is released when client-side validation rejects input or the request fails. The list passes opaque cursors through unchanged, de-duplicates by repository UUID, cancels stale requests, and ignores results from superseded refreshes. The UI maps server error codes to fixed user-facing text and treats API repository fields as ordinary React text; it never renders repository text as HTML. No new package or backend contract is required.
+
+The submission route checks a supplied Origin and rejects `Sec-Fetch-Site: cross-site`. Next.js canonicalizes loopback hosts in `NextRequest.url` to `localhost`; for this specific rewrite, the check compares Origin against the direct incoming `Host` authority, preserving scheme and port. It does not use forwarded headers. Other host comparisons remain exact. Regression tests cover valid same-origin requests and mismatching Origin rejection.
+
+### Repository dashboard progress and history
+
+The dashboard reads the repository summary, current attempt status from `GET /api/indexing-jobs/{jobId}`, and cursor-paginated attempts from `GET /api/repositories/{repositoryId}/indexing-jobs`. Polling is a single sequential request loop at a 1.5-second interval. Transient failures use exponential backoff capped at eight seconds; monitoring ends for terminal jobs, component/job changes, or after ten minutes. Requests are aborted when obsolete. A polling failure or monitoring timeout is presented as a monitoring problem and never changes the server's job status. Terminal status refreshes both the repository summary and history. The user reported a successful browser submission/indexing flow for `octocat/Spoon-Knife` on December 7, 2026 (3/3 files, succeeded, snapshot available); queued/running states were not reported as visually observed.
+
+Progress uses the API's actual nullable total and percentage. Unknown totals render an indeterminate native progress element; known totals show the persisted percentage and file counts, including succeeded zero-file jobs. The latest successful snapshot is always read from the repository summary and rendered separately from the current/latest attempt, so queued, running, or failed work cannot replace it in the dashboard. The explorer can later pin reads to that snapshot's job ID; no file-tree controls are exposed in this milestone.
 
 ## Initial data concepts
 

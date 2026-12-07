@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
 import {
   GitHubApiError,
   type GitHubCommit,
@@ -224,6 +225,45 @@ describe("POST /api/repositories", () => {
   ])("rejects %s", async (_label, headers) => {
     const dependencies = fixture();
     const response = await handleRepositorySubmission(request({ repositoryUrl }, headers), dependencies);
+    expect(response.status).toBe(403);
+    expect(dependencies.getRepository).not.toHaveBeenCalled();
+  });
+
+  it("accepts a same-origin loopback request after Next.js normalizes its URL host", async () => {
+    const dependencies = fixture();
+    const request = new NextRequest("http://127.0.0.1:3001/api/repositories", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Host: "127.0.0.1:3001",
+        Origin: "http://127.0.0.1:3001",
+        "Sec-Fetch-Site": "same-origin",
+      },
+      body: JSON.stringify({ repositoryUrl }),
+    });
+
+    expect(request.url).toBe("http://localhost:3001/api/repositories");
+    expect(request.headers.get("host")).toBe("127.0.0.1:3001");
+    const response = await handleRepositorySubmission(request, dependencies);
+    expect(response.status).toBe(202);
+    expect(dependencies.getRepository).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a different Origin that matches only Next.js's normalized URL", async () => {
+    const dependencies = fixture();
+    const request = new NextRequest("http://127.0.0.1:3001/api/repositories", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Host: "127.0.0.1:3001",
+        Origin: "http://localhost:3001",
+        "Sec-Fetch-Site": "same-origin",
+      },
+      body: JSON.stringify({ repositoryUrl }),
+    });
+
+    expect(request.url).toBe("http://localhost:3001/api/repositories");
+    const response = await handleRepositorySubmission(request, dependencies);
     expect(response.status).toBe(403);
     expect(dependencies.getRepository).not.toHaveBeenCalled();
   });
