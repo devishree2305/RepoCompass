@@ -109,4 +109,3 @@ function HistoryItem({ job }: { job: ClientIndexingJob }) {
     </div>
   </article>;
 }
-

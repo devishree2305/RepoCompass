@@ -92,7 +92,9 @@ export function RepositoryDetailsPanel({ repositoryId }: { repositoryId: string 
           <p className="snapshot-commit"><span aria-hidden="true">●</span> <code title={snapshot.commitSha ?? ""}>{snapshot.commitSha ?? "Commit unavailable"}</code></p>
           <dl className="snapshot-facts"><div><dt>Indexed files</dt><dd>{snapshot.fileCount.toLocaleString()}</dd></div><div><dt>Completed</dt><dd>{formatTimestamp(snapshot.finishedAt)}</dd></div></dl>
           <p className="snapshot-preservation">This successful snapshot stays available while newer indexing attempts run or fail.</p>
-          <p className="snapshot-explorer-note">Snapshot-pinned file exploration is planned for the next milestone.</p>
+          <Link className="button button-primary explore-codebase-button" href={`/repositories/${encodeURIComponent(repositoryId)}/explore?snapshotId=${encodeURIComponent(snapshot.jobId)}`}>
+            Explore Codebase <span aria-hidden="true">→</span>
+          </Link>
         </> : <div className="dashboard-empty"><p>No successful snapshot yet. A snapshot will appear after indexing completes successfully.</p></div>}
       </section>
     </section>

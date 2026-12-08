@@ -1,6 +1,6 @@
 # RepoCompass
 
-RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, and viewing repository status and snapshot summaries. The backend provides GitHub ingestion, a bounded in-process worker, and snapshot-pinned repository/file read APIs. Detailed file exploration, code analysis, search, and AI explanations are not implemented yet.
+RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring a successful snapshot with a read-only source viewer. The backend provides GitHub ingestion, a bounded in-process worker, and snapshot-pinned repository/file read APIs. Code analysis, search, and AI explanations are not implemented yet.
 
 ## Requirements
 
@@ -16,9 +16,17 @@ npm run dev
 
 Open <http://localhost:3000> for the homepage and <http://localhost:3000/api/health> for the health check. To run the indexing worker, configure PostgreSQL and apply the initial schema as described below before starting the app. The worker starts from Next.js instrumentation in the Node.js server runtime.
 
-The Overview page accepts a public GitHub repository URL and an optional branch, tag, or commit ref. Successful submissions navigate to the repository page while indexing continues in the background. The Repositories page loads real repository metadata from the read API and supports cursor-based pagination. Repository dashboards show the current job, requested ref, resolved commit, progress, timestamps, latest successful snapshot, and paginated indexing history. Active jobs are polled sequentially about every 1.5 seconds; transient failures back off to at most 8 seconds. Monitoring stops on completion, unmount, job change, or after 10 minutes. A monitoring timeout only pauses the browser monitor and never marks a job failed. Failed or in-progress attempts do not replace the latest successful snapshot. The interactive file tree/content viewer remains planned.
+The Overview page accepts a public GitHub repository URL and an optional branch, tag, or commit ref. Successful submissions navigate to the repository page while indexing continues in the background. The Repositories page loads real repository metadata from the read API and supports cursor-based pagination. Repository dashboards show the current job, requested ref, resolved commit, progress, timestamps, latest successful snapshot, and paginated indexing history. Active jobs are polled sequentially about every 1.5 seconds; transient failures back off to at most 8 seconds. Monitoring stops on completion, unmount, job change, or after 10 minutes. A monitoring timeout only pauses the browser monitor and never marks a job failed. Failed or in-progress attempts do not replace the latest successful snapshot.
 
 The user reported successful browser submission and indexing of `octocat/Spoon-Knife` on December 7, 2026: default branch `main`, 3/3 files processed, 100% progress, succeeded status, and a latest successful snapshot. The user also reported that `Spoon-Knife` and `Hello-World` appeared in recent repositories. This verifies the completed browser flow; intermediate queued/running states were not reported as visually observed.
+
+## Explore an indexed snapshot
+
+From a repository dashboard, choose **Explore Codebase** to open its latest successful snapshot. The explorer pins every directory page and file-content request to that snapshot, even if a newer indexing attempt starts. Use the snapshot selector to explicitly switch to another successful attempt; switching clears the current tree and selection. Expand folders to load children, use each folder's independent **Load more** control for pagination, and select a file to view its indexed source. The viewer shows metadata and line numbers, preserves text and whitespace, and supports copying the source. Empty files are shown as empty; unavailable content has a separate error state.
+
+The source viewer uses `prism-react-renderer` for syntax tokenization in supported JavaScript/TypeScript and common configuration/text formats. Unsupported languages, rendering errors, files over 64 KiB, and files over 5,000 lines use escaped plain text. Repository content is untrusted: it is rendered as React text and never executed or inserted as HTML. This UI reads the existing snapshot-pinned tree and content APIs; it does not access the filesystem or GitHub for file reads.
+
+The user reports browser-testing the Spoon-Knife explorer on December 8, 2026: three indexed files were displayed; selecting `index.html` showed its HTML source, syntax highlighting, line numbers, and file metadata; and copying the source worked. The user also reports that the previously observed source-area scrolling issue was corrected and successfully retested. This browser report does not verify nested-directory pagination or switching among multiple snapshots.
 
 ## PostgreSQL connection
 
