@@ -28,6 +28,12 @@ The source viewer uses `prism-react-renderer` for syntax tokenization in support
 
 The user reports browser-testing the Spoon-Knife explorer on December 8, 2026: three indexed files were displayed; selecting `index.html` showed its HTML source, syntax highlighting, line numbers, and file metadata; and copying the source worked. The user also reports that the previously observed source-area scrolling issue was corrected and successfully retested. This browser report does not verify nested-directory pagination or switching among multiple snapshots.
 
+The interface uses a compact compass-inspired brand mark and matching SVG app icon, a shorter Overview hero, improved secondary-text contrast, and distinct file/folder symbols. Commit SHAs in dashboard status, history, snapshot, and explorer views can be copied with an accessible button. The repository results page retains one page title rather than repeating it in the list section.
+
+For Milestone 5.6, the user reports manually checking the updated desktop homepage, compass branding and favicon, compact hero, repository submission form, source explorer, CSS syntax highlighting, file metadata, copy controls, scrolling behavior, and the mobile homepage at a 400 px viewport. This report does not establish comprehensive mobile explorer or tablet behavior, keyboard accessibility, browser-console status, nested-directory browser pagination, or browser snapshot switching.
+
+Manual exploration validation (not run as part of the default suite): use a successful snapshot with at least one directory containing more than 20 direct children and a second populated directory; expand both, page each independently, and confirm no duplicates or mixed paths. With two successful snapshots, open the older one, start or complete a newer indexing attempt, and verify the explorer remains pinned until explicitly switched. At desktop (~1440 px), tablet (~768 px), and mobile (~390 px), verify keyboard traversal, directory expand/collapse, horizontal source scrolling, vertical page scroll chaining, tree usability, copy feedback, and loading/error states.
+
 ## PostgreSQL connection
 
 The database health endpoint uses the local PostgreSQL connection string from `DATABASE_URL`. Create the ignored local environment file and replace its fake password placeholder with your PostgreSQL user's password:

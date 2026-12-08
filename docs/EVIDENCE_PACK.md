@@ -2,6 +2,8 @@
 
 This is the living record for the eight stages of the RepoCompass challenge. Add evidence as each activity happens; do not recreate the record retrospectively at the end. Keep this file free of credentials, tokens, and other secrets. Link to commits, pull requests, test output, review notes, deployment records, and automation artifacts where available.
 
+**Competition deadline:** December 26, 2026 (user confirmed). Model usage and verification limits are tracked in [`docs/MODEL_USAGE.md`](MODEL_USAGE.md). The lifecycle stages below are the competition's exact eight stages: Understand, Plan, Build, Test, Review, Document, Ship, and Automate.
+
 ## Project and scope
 
 - **Project:** RepoCompass
@@ -102,6 +104,12 @@ Implement the approved repository-understanding capabilities while keeping the a
 - Record changed components, data migrations, analyzer support, and meaningful tradeoffs as they happen.
 - Record deviations from the MVP and link to approval or rationale.
 
+### Milestone 5.6 — Build record
+
+| Date | Prompt / task | Codex capabilities used | Decisions and implementation evidence |
+|---|---|---|---|
+| 2026-12-08 | Refine UI, accessibility, and repository exploration without beginning Milestone 6. | Reviewed project and installed Next.js icon docs, React components, CSS, tests, API client behavior, and integration-test scenarios; implemented focused UI changes and regression tests. | Shortened the Overview hero; removed the duplicate Repositories heading; raised muted/subtle text contrast; tightened status-card spacing; added keyboard-accessible commit SHA copy actions on dashboard status, history, snapshot, and explorer; replaced the header lettermark with a compass SVG and added `src/app/icon.svg`; added separate file/folder SVG glyphs. Kept source text escaped, API boundaries unchanged, explorer snapshot behavior unchanged, and existing vertical/horizontal scroll behavior intact. No dependencies, schema changes, or API changes. | `src/app/globals.css`, `src/app/icon.svg`, `src/components/app-header.tsx`, `repository-browser.tsx`, `repository-details-panel.tsx`, `indexing-status.tsx`, `indexing-history.tsx`, `repository-explorer.tsx`, `copy-commit-sha.tsx`, and adjacent tests. |
+
 ## Stage 4 — Test
 
 ### Objective
@@ -179,6 +187,12 @@ Record representative repositories and languages, expected versus observed resul
 - 2026-12-06: **Codex default validation:** `npm test` passed (11 files, 177 tests); `npm run lint`, `npm run typecheck`, `npm run build`, and `git diff --check` passed. The live integration suite was not rerun. Next.js build output reported that it loaded `.env.local` automatically; Codex did not inspect or print its contents, no database connection was made, and the production-build instrumentation guard prevented worker startup. Git reported only LF-to-CRLF advisory warnings during diff checks.
 - 2026-12-06: **Milestone 4.1 Codex validation:** `npm test` passed (12 files, 217 tests); `npm run typecheck` and `npm run build` passed, and `git diff --check` exited 0 with only Git line-ending advisory warnings. The first lint run found one unused type import in the new test; after removing it, `npm run lint` passed with no warnings. Build output listed `/api/repositories`. No PostgreSQL connection or real GitHub API call was made. Next.js reported automatic loading of ignored `.env.local` during build; its contents were not manually inspected or displayed, and the build-phase instrumentation guard did not start the worker.
 
+### Milestone 5.6 validation and manual follow-up
+
+On 2026-12-08, Codex ran `npm test` successfully: 338 tests across 30 files. `npm run lint`, `npm run typecheck`, `npm run build`, and `git diff --check` also passed. The first attempt used `.test.tsx` names, which the configured Vitest include pattern (`src/**/*.test.ts`) skipped; the tests were renamed to `.test.ts` and converted to `createElement`, then the full suite passed with the new tests included. The production build registered `/icon.svg`. Git emitted only LF-to-CRLF advisory warnings during diff check. The user separately reports that the complete PostgreSQL integration suite passed after two attempts correctly executed zero tests because the required `REPOCOMPASS_TEST_DATABASE_URL` was missing and the safety guard refused to proceed. After correcting the environment configuration, with no code changes, the user reran the suite: 13/13 tests, one file, 1.66 seconds total (1,060 ms test execution). This brings the user-reported combined total to 351 passing tests across default and integration suites. The user also reports manually checking the desktop homepage, branding/favicon, compact hero, submission form, source explorer, CSS syntax highlighting, metadata, copy controls, scrolling, and mobile homepage at 400 px. No new browser check was performed by Codex.
+
+Manual validation plan prepared in README: (1) on a snapshot with two populated directories and >20 direct children in one, expand both and paginate independently, checking deterministic results and no duplicates; (2) with two successful snapshots, open an older snapshot, start/finish a newer indexing attempt, confirm the explorer remains pinned until explicit switch; (3) review at ~1440 px, ~768 px, and ~390 px for keyboard traversal, focus visibility, tree controls, copy feedback, vertical scroll chaining, horizontal source scrolling, and loading/error states. The user-reported 13/13 PostgreSQL integration pass includes backend nested-directory pagination and snapshot-isolation coverage. It does not establish nested-directory browser pagination or browser snapshot switching. The user reports checking a 400 px mobile homepage, not comprehensive mobile-explorer/tablet or keyboard behavior.
+
 ## Stage 5 — Review
 
 ### Objective
@@ -217,6 +231,10 @@ Review implementation quality, security boundaries, reliability, usability, and 
 - Indexing progress and failure states are understandable.
 - The persistent runtime is appropriate for in-process tasks.
 - No deferred technology or feature has entered scope without a documented reason.
+
+### Milestone 5.6 review record
+
+Static review covered the submission/list/dashboard/explorer component paths, snapshot-pinned explorer controller, safe text/token rendering, copy helper, keyboard-focus CSS, responsive breakpoints, and the scroll regression coverage. Existing PostgreSQL integration tests include deterministic nested tree pagination, snapshot pinning, and successful/failed/active snapshot visibility; the user reports all 13 passed. No confirmed security or workflow defect was found. The desktop screenshot's left-edge concern was checked against `.explorer-route`: it is centered with 24 px outer margins per side (16 px per side at <=760 px), plus panel padding, and a 1260 px maximum width; no unintended edge-spacing defect was confirmed, so no change was made for that report. The changes are limited to the requested visual/accessibility polish and tests; the explorer retains `overflow: clip` on its workspace, bounded vertical source scrolling with `overscroll-behavior-y: auto`, and horizontal overflow. Browser verification remains limited to the user's reported checks; tablet, comprehensive mobile explorer, keyboard, nested-directory browser pagination, and browser snapshot switching were not reported.
 
 ## Stage 6 — Document
 
@@ -264,6 +282,10 @@ Keep project instructions, architecture, implementation steps, setup guidance, a
 - [x] Initial repository, indexing job, and job-scoped file schema plus migration application instructions.
 - [ ] Deployment runbook after the persistent host is selected.
 
+### Milestone 5.6 documentation record
+
+Updated README with refinements and manual validation steps, architecture and implementation status with completed scope and limits, and this pack with actual Codex and user-reported evidence. Added `docs/MODEL_USAGE.md` as a reusable record; it distinguishes user-verified configuration defaults from unverified historical/session-level model selections. No comprehensive responsive-browser or explorer-specific nested pagination/snapshot-switch browser verification is claimed.
+
 ## Stage 7 — Ship
 
 ### Objective
@@ -275,6 +297,7 @@ Prepare and deliver the MVP on a persistent Node.js runtime with PostgreSQL.
 | Date | Prompt / task | Codex capabilities used | Deployment target and result | Verification / links |
 |---|---|---|---|---|
 | 2026-12-06 | User-run local production-mode smoke test for Milestone 4.4. | User started the persistent Node.js production server; Codex recorded the user-provided result. | Local Windows host at `127.0.0.1:3001`, configured for the dedicated `repocompass_test` database. Application and database health passed, followed by repository submission, list, detail, history, and job-status requests for one public repository. | This verifies a local production-mode process only. No hosted deployment or public release occurred. Live details and verification limits are in Stage 4. |
+| 2026-12-08 | Record Milestone 5.6 user-performed browser checks. | User performed local browser validation; Codex recorded supplied evidence. | User reports checking the updated desktop homepage, compass branding/favicon, compact hero, submission form, explorer, CSS highlighting, metadata, copy controls, scrolling, and mobile homepage at 400 px. No broad mobile explorer/tablet, keyboard, console, nested-tree pagination, or snapshot-switch verification is inferred. | User report; see Stage 4 for automated and integration results. Hosted deployment and runnable release remain outstanding. |
 
 ### Release record
 
@@ -290,11 +313,11 @@ Record useful automation for repeatable quality checks and operational maintenan
 
 | Date | Prompt / task | Codex capabilities used | Automation added or changed | Result / links |
 |---|---|---|---|---|
-| — | Not started. | — | — | — |
+| 2026-12-08 | Record current competition automation status. | Reviewed project scripts and challenge records; no automation setup performed. | GitHub Actions, Codex pull-request reviews, reusable skills, scheduled automation, and CI/deployment workflows are planned/not configured. Local npm checks exist but were run manually. | No workflow, schedule, or reusable skill is claimed as delivered. |
 
 ### Automation candidates
 
-Consider only after the core workflow is stable: repeatable lint/type/test checks, migration validation, and a deployment smoke check. Record the trigger, action, observed result, and maintenance owner for each adopted automation. No automation is configured yet.
+Potential next evidence items before the December 26, 2026 deadline include GitHub Actions, Codex pull-request reviews, reusable skills, scheduled automation, hosted deployment, and a runnable release. These are planned; none is represented as completed. Local validation commands and the user's manually run PostgreSQL suite are not CI automation.
 
 ## Final challenge summary (complete at the end)
 

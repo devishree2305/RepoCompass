@@ -20,6 +20,7 @@ import {
   type ClientRepository,
 } from "../lib/client/repositories";
 import { SourceCodeViewer } from "./source-code-viewer";
+import { CopyCommitSha } from "./copy-commit-sha";
 
 const INITIAL_EXPLORER_STATE = initialExplorerState();
 
@@ -137,7 +138,7 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
 
       {explorer.snapshot && <div className="explorer-snapshot-banner" role="status">
         <span className="status-dot" aria-hidden="true" />
-        <span>Exploring snapshot <code>{explorer.snapshot.commitSha?.slice(0, 12) ?? "commit unavailable"}</code></span>
+        <span>Exploring snapshot {explorer.snapshot.commitSha ? <CopyCommitSha sha={explorer.snapshot.commitSha} label="explorer snapshot commit" display={explorer.snapshot.commitSha.slice(0, 12)} /> : <code>commit unavailable</code>}</span>
         <span>{explorer.snapshot.fileCount.toLocaleString()} indexed {explorer.snapshot.fileCount === 1 ? "file" : "files"}</span>
         <time dateTime={explorer.snapshot.finishedAt}>{formatDate(explorer.snapshot.finishedAt)}</time>
       </div>}
@@ -191,7 +192,7 @@ function TreeItem({ node, state, onSelect, onToggle, onLoadMore, onRetry }: {
     const selected = state.selectedFile?.fileId === node.fileId;
     return <li className="tree-file-item">
       <button className={`tree-node tree-file ${selected ? "is-selected" : ""}`} type="button" aria-current={selected ? "true" : undefined} onClick={() => onSelect(node)}>
-        <span className="tree-icon file-icon" aria-hidden="true">◇</span><span className="tree-node-name">{node.name}</span>
+        <span className="tree-icon file-icon" aria-hidden="true"><FileGlyph /></span><span className="tree-node-name">{node.name}</span>
         {node.isEntryPoint && <span className="entry-point-indicator" title="Likely entry point" aria-label="Likely entry point">entry</span>}
       </button>
     </li>;
@@ -204,7 +205,7 @@ function TreeItem({ node, state, onSelect, onToggle, onLoadMore, onRetry }: {
         if (event.key === "ArrowRight" && !directory.expanded) { event.preventDefault(); onToggle(node.path); }
         if (event.key === "ArrowLeft" && directory.expanded) { event.preventDefault(); onToggle(node.path); }
       }}>
-      <span className="tree-icon folder-icon" aria-hidden="true">{directory.expanded ? "▾" : "▸"}</span><span className="tree-node-name">{node.name}</span>
+      <span className={`tree-icon folder-icon ${directory.expanded ? "is-open" : ""}`} aria-hidden="true"><FolderGlyph /></span><span className="tree-node-name">{node.name}</span>
     </button>
     {directory.expanded && <>
       {directory.loading && <p className="tree-loading nested-loading" role="status"><span className="spinner" aria-hidden="true" /> Loading…</p>}
@@ -217,6 +218,14 @@ function TreeItem({ node, state, onSelect, onToggle, onLoadMore, onRetry }: {
       {directory.nextCursor && !directory.error && <button className="tree-load-more nested-load-more" type="button" disabled={directory.loading} onClick={() => onLoadMore(node.path)}>Load more in {node.name}</button>}
     </>}
   </li>;
+}
+
+function FileGlyph() {
+  return <svg viewBox="0 0 16 16" fill="none" focusable="false" aria-hidden="true"><path d="M3.5 1.75h5l4 4v8.5h-9z" /><path d="M8.5 1.75v4h4M5.5 9h5M5.5 11.5h5" /></svg>;
+}
+
+function FolderGlyph() {
+  return <svg viewBox="0 0 18 16" fill="none" focusable="false" aria-hidden="true"><path d="M1.5 3.25h5l1.5 1.5h8.5v8.75h-15z" /><path d="m6.5 8 2.5 2.5L11.5 8" /></svg>;
 }
 
 function emptyDirectory(): DirectoryState {

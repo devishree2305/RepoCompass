@@ -6,6 +6,7 @@ import { fetchRepository, buildRepositoryDashboardModel, type ClientIndexingJob,
 import { IndexingHistory } from "./indexing-history";
 import { IndexingStatus } from "./indexing-status";
 import { formatTimestamp } from "./indexing-status";
+import { CopyCommitSha } from "./copy-commit-sha";
 
 export function RepositoryDetailsPanel({ repositoryId }: { repositoryId: string }) {
   const [repository, setRepository] = useState<ClientRepository | null>(null);
@@ -89,7 +90,7 @@ export function RepositoryDetailsPanel({ repositoryId }: { repositoryId: string 
       <section className="dashboard-card snapshot-card" aria-labelledby="snapshot-title">
         <p className="eyebrow">Active snapshot</p><h2 id="snapshot-title">Latest successful snapshot</h2>
         {snapshot ? <>
-          <p className="snapshot-commit"><span aria-hidden="true">●</span> <code title={snapshot.commitSha ?? ""}>{snapshot.commitSha ?? "Commit unavailable"}</code></p>
+          <p className="snapshot-commit"><span aria-hidden="true">●</span> {snapshot.commitSha ? <CopyCommitSha sha={snapshot.commitSha} label="successful snapshot commit" /> : <span>Commit unavailable</span>}</p>
           <dl className="snapshot-facts"><div><dt>Indexed files</dt><dd>{snapshot.fileCount.toLocaleString()}</dd></div><div><dt>Completed</dt><dd>{formatTimestamp(snapshot.finishedAt)}</dd></div></dl>
           <p className="snapshot-preservation">This successful snapshot stays available while newer indexing attempts run or fail.</p>
           <Link className="button button-primary explore-codebase-button" href={`/repositories/${encodeURIComponent(repositoryId)}/explore?snapshotId=${encodeURIComponent(snapshot.jobId)}`}>
@@ -101,7 +102,7 @@ export function RepositoryDetailsPanel({ repositoryId }: { repositoryId: string 
 
     {attempt && !activeJob && <section className="attempt-details" aria-labelledby="attempt-details-title">
       <div className="section-heading"><div><p className="eyebrow">Job record</p><h2 id="attempt-details-title">Latest indexing attempt</h2></div><span className={`status-badge status-${attempt.status}`}><span className="status-symbol" aria-hidden="true">{statusSymbol(attempt.status)}</span>{attempt.status}</span></div>
-      <dl className="attempt-facts"><div><dt>Requested ref</dt><dd>{attempt.requestedRef || "Default branch"}</dd></div><div><dt>Resolved commit</dt><dd><code title={attempt.commitSha ?? ""}>{attempt.commitSha ?? "Not resolved"}</code></dd></div><div><dt>Created</dt><dd>{formatTimestamp(attempt.createdAt)}</dd></div><div><dt>Started</dt><dd>{formatTimestamp(attempt.startedAt)}</dd></div><div><dt>Finished</dt><dd>{formatTimestamp(attempt.finishedAt)}</dd></div></dl>
+      <dl className="attempt-facts"><div><dt>Requested ref</dt><dd>{attempt.requestedRef || "Default branch"}</dd></div><div><dt>Resolved commit</dt><dd>{attempt.commitSha ? <CopyCommitSha sha={attempt.commitSha} label="indexing attempt commit" display={attempt.commitSha.slice(0, 12)} /> : "Not resolved"}</dd></div><div><dt>Created</dt><dd>{formatTimestamp(attempt.createdAt)}</dd></div><div><dt>Started</dt><dd>{formatTimestamp(attempt.startedAt)}</dd></div><div><dt>Finished</dt><dd>{formatTimestamp(attempt.finishedAt)}</dd></div></dl>
     </section>}
 
     <IndexingHistory key={historyRevision} repositoryId={repositoryId} onLatestJob={handleLatestHistoryJob} onLoaded={handleHistoryLoaded} />

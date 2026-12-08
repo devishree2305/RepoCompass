@@ -2,6 +2,7 @@
 
 import { useIndexingMonitor } from "./use-indexing-monitor";
 import type { ClientIndexingJob, ClientJobSummary } from "../lib/client/repositories";
+import { CopyCommitSha } from "./copy-commit-sha";
 
 export function IndexingStatus({ jobId, initialSummary, onTerminal, onJobUpdate }: {
   jobId: string;
@@ -51,7 +52,7 @@ export function IndexingStatus({ jobId, initialSummary, onTerminal, onJobUpdate 
 function JobFacts({ job }: { job: ClientIndexingJob }) {
   return <dl className="job-facts">
     <div><dt>Requested ref</dt><dd>{job.requestedRef || "Default branch"}</dd></div>
-    <div><dt>Resolved commit</dt><dd>{job.commitSha ? <code title={job.commitSha}>{job.commitSha}</code> : "Resolving…"}</dd></div>
+    <div><dt>Resolved commit</dt><dd>{job.commitSha ? <CopyCommitSha sha={job.commitSha} label="resolved commit" display={job.commitSha.slice(0, 12)} /> : "Resolving…"}</dd></div>
     <div><dt>Created</dt><dd>{formatTimestamp(job.createdAt)}</dd></div>
     <div><dt>Started</dt><dd>{formatTimestamp(job.startedAt)}</dd></div>
     <div><dt>Finished</dt><dd>{formatTimestamp(job.finishedAt)}</dd></div>

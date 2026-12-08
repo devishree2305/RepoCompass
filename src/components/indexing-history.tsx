@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchIndexingHistoryPage, mergeIndexingHistory, type ClientIndexingJob } from "../lib/client/repositories";
 import { formatTimestamp } from "./indexing-status";
+import { CopyCommitSha } from "./copy-commit-sha";
 
 export function IndexingHistory({ repositoryId, onLatestJob, onLoaded }: {
   repositoryId: string;
@@ -100,7 +101,7 @@ function HistoryItem({ job }: { job: ClientIndexingJob }) {
       <div className="history-title-row"><h3>{job.status}</h3><time dateTime={job.createdAt}>{formatTimestamp(job.createdAt)}</time></div>
       <dl className="history-facts">
         <div><dt>Ref</dt><dd>{job.requestedRef || "Default branch"}</dd></div>
-        <div><dt>Commit</dt><dd>{job.commitSha ? <code title={job.commitSha}>{job.commitSha.slice(0, 12)}</code> : "Not resolved"}</dd></div>
+        <div><dt>Commit</dt><dd>{job.commitSha ? <CopyCommitSha sha={job.commitSha} label="history commit" display={job.commitSha.slice(0, 12)} /> : "Not resolved"}</dd></div>
         <div><dt>Files</dt><dd>{job.filesTotal === null ? `${job.filesProcessed} processed · total unknown` : `${job.filesProcessed} / ${job.filesTotal}`}</dd></div>
         <div><dt>Started</dt><dd>{formatTimestamp(job.startedAt)}</dd></div>
         <div><dt>Finished</dt><dd>{formatTimestamp(job.finishedAt)}</dd></div>

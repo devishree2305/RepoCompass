@@ -61,9 +61,9 @@ export function RepositoryBrowser({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <section className="repository-list-section" aria-labelledby={compact ? "recent-repositories-title" : "repository-list-title"}>
+    <section className="repository-list-section" aria-label={compact ? "Recent repositories" : "Repository results"}>
       <div className="section-heading">
-        <div><p className="eyebrow">Workspace</p><h2 id={compact ? "recent-repositories-title" : "repository-list-title"}>{compact ? "Recent repositories" : "Repositories"}</h2></div>
+        {compact ? <div><p className="eyebrow">Workspace</p><h2 id="recent-repositories-title">Recent repositories</h2></div> : <span className="results-count">Repository results</span>}
         <button className="button button-quiet refresh-button" type="button" onClick={refresh} disabled={loading} aria-label="Refresh repositories">↻ <span className="refresh-text">Refresh</span></button>
       </div>
       {loading && <div className="state-panel" role="status"><span className="spinner" aria-hidden="true" /> Loading repositories…</div>}
