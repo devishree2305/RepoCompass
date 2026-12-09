@@ -27,14 +27,17 @@ function fakeSummary(name: string): ParseSummary {
   return {
     language: "typescript",
     scriptKind: "ts",
-    declarations: [{ kind: "variable", name, range: { start: { offset: 0, line: 1, column: 1 }, end: { offset: name.length, line: 1, column: name.length + 1 } } }],
+    symbols: [{ kind: "variable", name, export: { declarationModifier: false, default: false, exportedNames: [] }, range: { start: { offset: 0, line: 1, column: 1 }, end: { offset: name.length, line: 1, column: name.length + 1 } } }],
     moduleReferences: [],
     diagnostics: [],
     astNodesVisited: 1,
     traversalTruncated: false,
-    declarationsTruncated: false,
+    symbolsTruncated: false,
     moduleReferencesTruncated: false,
+    bindingsTruncated: false,
+    boundedValuesTruncated: false,
     diagnosticsTruncated: false,
+    resultTruncated: false,
   };
 }
 
@@ -43,7 +46,17 @@ describe("parser worker-thread prototype", () => {
     const client = new ParserWorkerClient();
     try {
       const result = await client.parse({ fileName: "production.ts", sourceText: "const packaged = true;" });
-      expect(result.declarations[0]?.name).toBe("packaged");
+      expect(result.symbols[0]?.name).toBe("packaged");
+    } finally {
+      await client.dispose();
+    }
+  });
+
+  it("accepts source-consistent UTF-16 ranges with a BOM and CRLF lines", async () => {
+    const client = new ParserWorkerClient();
+    try {
+      const result = await client.parse({ fileName: "coordinates.ts", sourceText: '\uFEFFconst marker = "🧭";\r\nfunction next() {}' });
+      expect(result.symbols.find(({ name }) => name === "next")?.range.start).toMatchObject({ line: 2, column: 1 });
     } finally {
       await client.dispose();
     }
@@ -57,7 +70,7 @@ describe("parser worker-thread prototype", () => {
       setTimeout(() => { eventLoopRan = true; }, 10);
       const result = await parsing;
       expect(eventLoopRan).toBe(true);
-      expect(result.declarations[0]?.name).toBe("ready");
+      expect(result.symbols[0]?.name).toBe("ready");
       expect(JSON.stringify(result).length).toBeLessThan(256 * 1024);
     } finally {
       await client.dispose();
@@ -70,7 +83,7 @@ describe("parser worker-thread prototype", () => {
     try {
       await expect(client.parse({ fileName: "sample.ts", sourceText: "__fixture_timeout__" })).rejects.toMatchObject({ code: "parser_timeout" });
       const result = await client.parse({ fileName: "next.ts", sourceText: "const replacement = true;" });
-      expect(result.declarations[0]?.name).toBe("replacement");
+      expect(result.symbols[0]?.name).toBe("replacement");
       expect(workers).toBe(2);
     } finally {
       await client.dispose();
@@ -82,7 +95,7 @@ describe("parser worker-thread prototype", () => {
     try {
       const active = client.parse({ fileName: "slow.ts", sourceText: "__fixture_delay__" });
       await expect(client.parse({ fileName: "overflow.ts", sourceText: "const dropped = true;" })).rejects.toMatchObject({ code: "parser_queue_full" });
-      await expect(active).resolves.toMatchObject({ declarations: [expect.objectContaining({ name: "ready" })] });
+      await expect(active).resolves.toMatchObject({ symbols: [expect.objectContaining({ name: "ready" })] });
     } finally {
       await client.dispose();
     }
@@ -108,11 +121,11 @@ describe("parser worker-thread prototype", () => {
     try {
       const first = client.parse({ fileName: "first.ts", sourceText: "first" });
       const second = client.parse({ fileName: "second.ts", sourceText: "second" });
-      await expect(first).resolves.toMatchObject({ declarations: [expect.objectContaining({ name: "first" })] });
-      await expect(second).resolves.toMatchObject({ declarations: [expect.objectContaining({ name: "second" })] });
+      await expect(first).resolves.toMatchObject({ symbols: [expect.objectContaining({ name: "first" })] });
+      await expect(second).resolves.toMatchObject({ symbols: [expect.objectContaining({ name: "second" })] });
       expect(maximumActiveMessages).toBe(1);
       await vi.advanceTimersByTimeAsync(3_000);
-      await expect(client.parse({ fileName: "third.ts", sourceText: "third" })).resolves.toMatchObject({ declarations: [expect.objectContaining({ name: "third" })] });
+      await expect(client.parse({ fileName: "third.ts", sourceText: "third" })).resolves.toMatchObject({ symbols: [expect.objectContaining({ name: "third" })] });
       expect(workers).toBe(1);
     } finally {
       await client.dispose();
@@ -122,10 +135,64 @@ describe("parser worker-thread prototype", () => {
 
   it("rejects malformed nested worker output with a fixed parser error", async () => {
     const client = new ParserWorkerClient(() => new ScriptedWorker((message, respond) => {
-      respond({ id: message.id, ok: true, result: { ...fakeSummary("bad"), declarations: [null] } });
+      respond({ id: message.id, ok: true, result: { ...fakeSummary("bad"), symbols: [null] } });
     }) as never);
     try {
       await expect(client.parse({ fileName: "sample.ts", sourceText: "source" })).rejects.toMatchObject({ code: "parser_failure" });
+    } finally {
+      await client.dispose();
+    }
+  });
+
+  it("rejects worker envelopes with unexpected protocol fields", async () => {
+    const client = new ParserWorkerClient(() => new ScriptedWorker((message, respond) => {
+      respond({ id: message.id, ok: true, result: fakeSummary("x"), diagnostic: "unexpected" });
+    }) as never);
+    try {
+      await expect(client.parse({ fileName: "sample.ts", sourceText: "x" })).rejects.toMatchObject({ code: "parser_failure" });
+    } finally {
+      await client.dispose();
+    }
+  });
+
+  it("rejects worker summaries that do not match the requested file kind or contain out-of-source diagnostics", async () => {
+    const wrongKind = new ParserWorkerClient(() => new ScriptedWorker((message, respond) => {
+      respond({ id: message.id, ok: true, result: fakeSummary("x") });
+    }) as never);
+    await expect(wrongKind.parse({ fileName: "source.js", sourceText: "x" })).rejects.toMatchObject({ code: "parser_failure" });
+    await wrongKind.dispose();
+
+    const badDiagnostic = new ParserWorkerClient(() => new ScriptedWorker((message, respond) => {
+      respond({ id: message.id, ok: true, result: { ...fakeSummary("x"), diagnostics: [{ code: 1000, start: 9, length: 2 }] } });
+    }) as never);
+    await expect(badDiagnostic.parse({ fileName: "source.ts", sourceText: "x" })).rejects.toMatchObject({ code: "parser_failure" });
+    await badDiagnostic.dispose();
+
+    const badCoordinates = new ParserWorkerClient(() => new ScriptedWorker((message, respond) => {
+      respond({ id: message.id, ok: true, result: {
+        ...fakeSummary("x"),
+        symbols: [{ ...fakeSummary("x").symbols[0]!, range: {
+          start: { offset: 0, line: 1, column: 2 }, end: { offset: 1, line: 1, column: 2 },
+        } }],
+      } });
+    }) as never);
+    await expect(badCoordinates.parse({ fileName: "source.ts", sourceText: "x" })).rejects.toMatchObject({ code: "parser_failure" });
+    await badCoordinates.dispose();
+  });
+
+  it("rejects an aggregate worker response over the serialized byte limit", async () => {
+    const tooLarge = {
+      ...fakeSummary("x"),
+      symbols: Array.from({ length: 30 }, (_, index) => ({
+        ...fakeSummary(`s${index}`).symbols[0]!,
+        export: { declarationModifier: false, default: false, exportedNames: Array.from({ length: 100 }, () => "n".repeat(120)) },
+      })),
+    };
+    const client = new ParserWorkerClient(() => new ScriptedWorker((message, respond) => {
+      respond({ id: message.id, ok: true, result: tooLarge });
+    }) as never);
+    try {
+      await expect(client.parse({ fileName: "source.ts", sourceText: "x" })).rejects.toMatchObject({ code: "parser_failure" });
     } finally {
       await client.dispose();
     }
@@ -157,7 +224,7 @@ describe("parser worker-thread prototype", () => {
       await expect(active).rejects.toMatchObject({ code: "parser_unavailable" });
       await expect(pending).rejects.toMatchObject({ code: "parser_unavailable" });
       const parsed = await client.parse({ fileName: "next.ts", sourceText: "const recovered = true;" });
-      expect(parsed.declarations[0]?.name).toBe("recovered");
+      expect(parsed.symbols[0]?.name).toBe("recovered");
       expect(workers).toBe(2);
     } finally {
       await client.dispose();

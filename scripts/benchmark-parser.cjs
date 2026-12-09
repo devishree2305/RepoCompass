@@ -65,8 +65,8 @@ async function main() {
       warmMedianMs: Number(middle.toFixed(3)),
       astNodesVisited: result.astNodesVisited,
       traversalTruncated: result.traversalTruncated,
-      declarations: result.declarations.length,
-      declarationsTruncated: result.declarationsTruncated,
+      symbols: result.symbols.length,
+      symbolsTruncated: result.symbolsTruncated,
       moduleReferences: result.moduleReferences.length,
       diagnostics: result.diagnostics.length,
     };

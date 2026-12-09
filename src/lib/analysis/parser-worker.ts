@@ -11,7 +11,7 @@ export const DEFAULT_PARSER_WORKER_LIMITS = Object.freeze({
   stackSizeMb: 4,
 });
 
-interface WorkerMessage { id: number; ok: boolean; result?: ParseSummary }
+interface WorkerMessage { id?: unknown; ok?: unknown; result?: unknown }
 interface WorkerLike {
   on(event: "message", listener: (message: WorkerMessage) => void): this;
   on(event: "error", listener: (error: Error) => void): this;
@@ -42,6 +42,7 @@ function createDefaultWorker(): WorkerLike {
       maxYoungGenerationSizeMb: DEFAULT_PARSER_WORKER_LIMITS.maxYoungGenerationSizeMb,
       stackSizeMb: DEFAULT_PARSER_WORKER_LIMITS.stackSizeMb,
     },
+    execArgv: [],
     stdout: false,
     stderr: false,
   }) as unknown as WorkerLike;
@@ -127,7 +128,7 @@ export class ParserWorkerClient implements RepositoryParser {
   private onMessage(message: WorkerMessage): void {
     const request = this.active;
     if (!request || message?.id !== request.id) return;
-    if (!message.ok || !isParseSummary(message.result, request.sourceText.length)) {
+    if (!isWorkerEnvelope(message) || message.ok !== true || !isParseSummary(message.result, request.sourceText, request.fileName)) {
       void this.failWorker(new ParserError("parser_failure"));
       return;
     }
@@ -168,24 +169,41 @@ export class ParserWorkerClient implements RepositoryParser {
   }
 }
 
-function isParseSummary(value: unknown, sourceLength: number): value is ParseSummary {
+function isWorkerEnvelope(value: unknown): value is { id: number; ok: boolean; result?: unknown } {
+  if (!value || typeof value !== "object") return false;
+  const envelope = value as { id?: unknown; ok?: unknown; result?: unknown };
+  const keys = Object.keys(value);
+  if (!Number.isSafeInteger(envelope.id) || typeof envelope.ok !== "boolean") return false;
+  if (envelope.ok) return keys.length === 3 && keys.includes("id") && keys.includes("ok") && keys.includes("result");
+  return keys.length === 2 && keys.includes("id") && keys.includes("ok");
+}
+
+function isParseSummary(value: unknown, sourceText: string, fileName: string): value is ParseSummary {
   if (!value || typeof value !== "object") return false;
   const result = value as Partial<ParseSummary>;
-  if (!hasOnlyKeys(value, ["language", "scriptKind", "declarations", "moduleReferences", "diagnostics", "astNodesVisited", "traversalTruncated", "declarationsTruncated", "moduleReferencesTruncated", "diagnosticsTruncated"])) return false;
+  if (!hasOnlyKeys(value, ["language", "scriptKind", "symbols", "moduleReferences", "diagnostics", "astNodesVisited", "traversalTruncated", "symbolsTruncated", "moduleReferencesTruncated", "bindingsTruncated", "boundedValuesTruncated", "diagnosticsTruncated", "resultTruncated"])) return false;
+  const expected = expectedParserKind(fileName);
+  if (!expected || result.scriptKind !== expected.scriptKind || result.language !== expected.language) return false;
+  const lineStarts = getLineStarts(sourceText);
   if ((result.language !== "javascript" && result.language !== "typescript")
     || (result.scriptKind !== "js" && result.scriptKind !== "jsx" && result.scriptKind !== "ts" && result.scriptKind !== "tsx")
     || ((result.scriptKind === "js" || result.scriptKind === "jsx") !== (result.language === "javascript"))
-    || !Array.isArray(result.declarations) || result.declarations.length > 200
-    || !result.declarations.every((entry) => isDeclaration(entry, sourceLength))
+    || !Array.isArray(result.symbols) || result.symbols.length > 300
+    || !result.symbols.every((entry) => isSymbol(entry, sourceText, lineStarts))
     || !Array.isArray(result.moduleReferences) || result.moduleReferences.length > 200
-    || !result.moduleReferences.every((entry) => isModuleReference(entry, sourceLength))
+    || !result.moduleReferences.every((entry) => isModuleReference(entry, sourceText, lineStarts))
     || !Array.isArray(result.diagnostics) || result.diagnostics.length > 50
-    || !result.diagnostics.every(isDiagnostic)
+    || !result.diagnostics.every((entry) => isDiagnostic(entry, sourceText.length))
     || !Number.isInteger(result.astNodesVisited) || result.astNodesVisited! < 0 || result.astNodesVisited! > 200_000
     || typeof result.traversalTruncated !== "boolean"
-    || typeof result.declarationsTruncated !== "boolean"
+    || typeof result.symbolsTruncated !== "boolean"
     || typeof result.moduleReferencesTruncated !== "boolean"
+    || typeof result.bindingsTruncated !== "boolean"
+    || typeof result.boundedValuesTruncated !== "boolean"
     || typeof result.diagnosticsTruncated !== "boolean") return false;
+  if (typeof result.resultTruncated !== "boolean") return false;
+  const bindingCount = result.moduleReferences.reduce((total, reference) => total + reference.bindings.length, 0);
+  if (bindingCount > 200) return false;
   try {
     return Buffer.byteLength(JSON.stringify(value), "utf8") <= 256 * 1024;
   } catch {
@@ -198,43 +216,109 @@ function hasOnlyKeys(value: object, allowed: string[]): boolean {
   return keys.length === allowed.length && keys.every((key) => allowed.includes(key));
 }
 
-function isPosition(value: unknown, sourceLength: number): boolean {
-  if (!value || typeof value !== "object" || !hasOnlyKeys(value, ["offset", "line", "column"])) return false;
-  const position = value as { offset?: unknown; line?: unknown; column?: unknown };
-  return Number.isInteger(position.offset) && (position.offset as number) >= 0 && (position.offset as number) <= sourceLength
-    && Number.isInteger(position.line) && (position.line as number) >= 1 && (position.line as number) <= sourceLength + 1
-    && Number.isInteger(position.column) && (position.column as number) >= 1 && (position.column as number) <= sourceLength + 1;
+function hasAllowedKeys(value: object, required: string[], optional: string[] = []): boolean {
+  const keys = Object.keys(value);
+  return required.every((key) => keys.includes(key)) && keys.every((key) => required.includes(key) || optional.includes(key));
 }
 
-function isRange(value: unknown, sourceLength: number): boolean {
+function getLineStarts(sourceText: string): number[] {
+  const starts = [0];
+  for (let index = 0; index < sourceText.length; index += 1) {
+    const code = sourceText.charCodeAt(index);
+    if (code === 13) {
+      if (sourceText.charCodeAt(index + 1) === 10) index += 1;
+      starts.push(index + 1);
+    } else if (code === 10 || code === 0x2028 || code === 0x2029) {
+      starts.push(index + 1);
+    }
+  }
+  return starts;
+}
+
+function isPosition(value: unknown, sourceText: string, lineStarts: readonly number[]): boolean {
+  if (!value || typeof value !== "object" || !hasOnlyKeys(value, ["offset", "line", "column"])) return false;
+  const position = value as { offset?: unknown; line?: unknown; column?: unknown };
+  if (!Number.isInteger(position.offset) || (position.offset as number) < 0 || (position.offset as number) > sourceText.length
+    || !Number.isInteger(position.line) || !Number.isInteger(position.column)) return false;
+  const offset = position.offset as number;
+  let low = 0;
+  let high = lineStarts.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (lineStarts[middle] <= offset) low = middle + 1;
+    else high = middle;
+  }
+  const lineIndex = low - 1;
+  return position.line === lineIndex + 1 && position.column === offset - lineStarts[lineIndex] + 1;
+}
+
+function isRange(value: unknown, sourceText: string, lineStarts: readonly number[]): boolean {
   if (!value || typeof value !== "object" || !hasOnlyKeys(value, ["start", "end"])) return false;
   const range = value as { start?: unknown; end?: unknown };
-  if (!isPosition(range.start, sourceLength) || !isPosition(range.end, sourceLength)) return false;
+  if (!isPosition(range.start, sourceText, lineStarts) || !isPosition(range.end, sourceText, lineStarts)) return false;
   const start = range.start as { offset: number; line: number; column: number };
   const end = range.end as { offset: number; line: number; column: number };
   return end.offset >= start.offset && (end.line > start.line || (end.line === start.line && end.column >= start.column));
 }
 
-function isDeclaration(value: unknown, sourceLength: number): boolean {
-  if (!value || typeof value !== "object" || !hasOnlyKeys(value, ["kind", "name", "range"])) return false;
-  const declaration = value as { kind?: unknown; name?: unknown; range?: unknown };
-  return ["function", "class", "interface", "type", "enum", "variable"].includes(String(declaration.kind))
-    && typeof declaration.name === "string" && declaration.name.length > 0 && declaration.name.length <= 120
-    && isRange(declaration.range, sourceLength);
+function isSymbol(value: unknown, sourceText: string, lineStarts: readonly number[]): boolean {
+  if (!value || typeof value !== "object" || !hasAllowedKeys(value, ["kind", "name", "export", "range"], ["enclosing"])) return false;
+  const symbol = value as { kind?: unknown; name?: unknown; enclosing?: unknown; export?: unknown; range?: unknown };
+  const kinds = ["function", "class", "method", "constructor", "interface", "type", "enum", "variable"];
+  if (!kinds.includes(String(symbol.kind)) || typeof symbol.name !== "string" || symbol.name.length === 0 || symbol.name.length > 120
+    || !isRange(symbol.range, sourceText, lineStarts) || !isExportInfo(symbol.export)) return false;
+  if (symbol.enclosing === undefined) return true;
+  if (!symbol.enclosing || typeof symbol.enclosing !== "object" || !hasOnlyKeys(symbol.enclosing, ["name", "kind"])) return false;
+  const enclosing = symbol.enclosing as { name?: unknown; kind?: unknown };
+  return typeof enclosing.name === "string" && enclosing.name.length > 0 && enclosing.name.length <= 120 && kinds.includes(String(enclosing.kind));
 }
 
-function isModuleReference(value: unknown, sourceLength: number): boolean {
-  if (!value || typeof value !== "object" || !hasOnlyKeys(value, ["kind", "specifier", "range"])) return false;
-  const reference = value as { kind?: unknown; specifier?: unknown; range?: unknown };
-  return ["import", "re-export", "dynamic-import"].includes(String(reference.kind))
-    && typeof reference.specifier === "string" && reference.specifier.length <= 256
-    && isRange(reference.range, sourceLength);
+function isExportInfo(value: unknown): boolean {
+  if (!value || typeof value !== "object" || !hasOnlyKeys(value, ["declarationModifier", "default", "exportedNames"])) return false;
+  const info = value as { declarationModifier?: unknown; default?: unknown; exportedNames?: unknown };
+  return typeof info.declarationModifier === "boolean" && typeof info.default === "boolean"
+    && Array.isArray(info.exportedNames) && info.exportedNames.length <= 200
+    && info.exportedNames.every((name) => typeof name === "string" && name.length > 0 && name.length <= 120);
 }
 
-function isDiagnostic(value: unknown): boolean {
+function isModuleReference(value: unknown, sourceText: string, lineStarts: readonly number[]): boolean {
+  if (!value || typeof value !== "object" || !hasOnlyKeys(value, ["kind", "specifier", "specifierTruncated", "typeOnly", "bindings", "range"])) return false;
+  const reference = value as { kind?: unknown; specifier?: unknown; specifierTruncated?: unknown; typeOnly?: unknown; bindings?: unknown; range?: unknown };
+  const kinds = ["import", "re-export", "local-export", "local-alias", "export-all", "dynamic-import", "computed-import", "require", "nonliteral-require", "import-equals", "import-type"];
+  return kinds.includes(String(reference.kind))
+    && (reference.specifier === null || (typeof reference.specifier === "string" && reference.specifier.length <= 256))
+    && typeof reference.specifierTruncated === "boolean"
+    && (!reference.specifierTruncated || reference.specifier === null)
+    && typeof reference.typeOnly === "boolean"
+    && Array.isArray(reference.bindings) && reference.bindings.length <= 100
+    && reference.bindings.every(isModuleBinding)
+    && isRange(reference.range, sourceText, lineStarts);
+}
+
+function isModuleBinding(value: unknown): boolean {
+  if (!value || typeof value !== "object" || !hasAllowedKeys(value, ["kind"], ["typeOnly", "imported", "local", "exported"])) return false;
+  const binding = value as { kind?: unknown; typeOnly?: unknown; imported?: unknown; local?: unknown; exported?: unknown };
+  if (!["default", "named", "namespace", "side-effect", "all"].includes(String(binding.kind))) return false;
+  for (const text of [binding.imported, binding.local, binding.exported]) {
+    if (text !== undefined && (typeof text !== "string" || text.length === 0 || text.length > 120)) return false;
+  }
+  return binding.typeOnly === undefined || typeof binding.typeOnly === "boolean";
+}
+
+function isDiagnostic(value: unknown, sourceLength: number): boolean {
   if (!value || typeof value !== "object" || !hasOnlyKeys(value, ["code", "start", "length"])) return false;
   const diagnostic = value as { code?: unknown; start?: unknown; length?: unknown };
-  const validNullableInteger = (item: unknown) => item === null || (Number.isInteger(item) && (item as number) >= 0 && (item as number) <= 256 * 1024);
-  return Number.isInteger(diagnostic.code) && (diagnostic.code as number) > 0
-    && validNullableInteger(diagnostic.start) && validNullableInteger(diagnostic.length);
+  const validNullableInteger = (item: unknown) => item === null || (Number.isInteger(item) && (item as number) >= 0 && (item as number) <= sourceLength);
+  return Number.isSafeInteger(diagnostic.code) && (diagnostic.code as number) > 0 && (diagnostic.code as number) <= 100_000
+    && validNullableInteger(diagnostic.start) && validNullableInteger(diagnostic.length)
+    && (diagnostic.start === null || diagnostic.length === null || (diagnostic.start as number) + (diagnostic.length as number) <= sourceLength);
+}
+
+function expectedParserKind(fileName: string): { language: string; scriptKind: string } | null {
+  const extension = fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
+  if ([".js", ".mjs", ".cjs"].includes(extension)) return { language: "javascript", scriptKind: "js" };
+  if (extension === ".jsx") return { language: "javascript", scriptKind: "jsx" };
+  if ([".ts", ".mts", ".cts"].includes(extension)) return { language: "typescript", scriptKind: "ts" };
+  if (extension === ".tsx") return { language: "typescript", scriptKind: "tsx" };
+  return null;
 }
