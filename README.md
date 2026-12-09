@@ -1,6 +1,6 @@
 # RepoCompass
 
-RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring a successful snapshot with a read-only source viewer. The backend provides GitHub ingestion, a bounded in-process worker, and snapshot-pinned repository/file read APIs. Code analysis, search, and AI explanations are not implemented yet.
+RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring a successful snapshot with a read-only source viewer. The backend provides GitHub ingestion, a bounded in-process worker, and snapshot-pinned repository/file read APIs. Milestone 6.1 adds a feasibility-only TypeScript parser and worker-thread prototype; persisted code analysis, search, and AI explanations are not implemented yet.
 
 ## Requirements
 
@@ -72,12 +72,21 @@ List and history use deterministic keyset pagination (default 20, maximum 50). C
 
 `GET /api/repositories/{repositoryId}/files/{fileId}?snapshotId={jobId}` returns the selected file's metadata and stored content from that exact successful snapshot. The snapshot must belong to the requested repository; older successful snapshots remain readable while a newer attempt is active or has failed. Empty strings are valid file content, while missing, null, or over-256-KiB content returns a generic `404`. The size limit is checked in bytes. Content is returned as a JSON string and is never interpreted or executed. The endpoint does not retrieve content from GitHub or the filesystem, and it does not return content hashes. Responses use `Cache-Control: no-store`.
 
+## Static parser feasibility spike
+
+The M6.1 spike uses the pinned TypeScript 5.9.3 Compiler API through `createSourceFile`, behind a replaceable parser interface. It supports explicit JavaScript, JSX, TypeScript, and TSX script kinds; reports basic declarations, syntactic import/export references, bounded parse diagnostic codes/locations, and UTF-16 source ranges. It does not type-check, load `tsconfig`, resolve modules, execute repository code, read repository paths from disk, persist results, or affect indexing. A separate Node worker-thread prototype demonstrates bounded messages, timeout termination, safe failures, and replacement; it is not started by Next.js or integrated into ingestion.
+
+Reproduce the bounded synthetic benchmark with `node scripts/benchmark-parser.cjs`. The recorded Windows x64 / Node 22.17.0 run measured 289 ms parser initialization, 378 ms worker startup plus first small parse, 0.647 ms warm small worker round trip, and an estimated 0.464 ms communication/scheduling overhead after subtracting the warm direct parse. Near-limit direct warm medians were 5.6–72.0 ms across malformed, deep, declaration-heavy, and ordinary cases (details in `docs/ARCHITECTURE.md`). The existing 256 KiB per-file ingestion cap is retained. Suggested analysis-run limits are provisional and require further production/load measurement. TypeScript is a runtime dependency for production parsing; no new package was added. The production-only clean install has not been verified because npm's offline cache did not contain registry metadata needed by attempted installs. Linux behavior is also unverified.
+
+The parser's source ranges use zero-based UTF-16 offsets and one-based UTF-16 columns/lines, with exclusive end offsets. References are syntactic, not proof of runtime dependencies. Existing language labels are present, but entry-point detection remains unimplemented.
+
 ## Checks
 
 ```powershell
 npm run lint
 npm test
 npm run typecheck
+npm run build
 ```
 
 The optional PostgreSQL integration suite is separate from `npm test` and requires a dedicated, migrated `repocompass_test` database plus `REPOCOMPASS_TEST_DATABASE_URL`. Follow the isolation and setup instructions in [`db/migrations/README.md`](db/migrations/README.md) before running `npm run test:integration`. Do not point it at the development database. The user initially reported all 8 lifecycle tests passing in 1.12 seconds. After Milestone 5.1, the user reported all 11 tests then present passing in 1.34 seconds after fixing a test pagination isolation issue. After Milestone 5.2, the user confirmed all integration tests passed but did not provide the exact count or duration. The dedicated database retains the earlier `octocat/Hello-World` smoke-test repository. Codex does not run the live suite as part of `npm test`.

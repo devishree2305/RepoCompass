@@ -33,13 +33,19 @@ Status labels distinguish implemented foundations from the complete product capa
 - **Completed in the selection utility:** default bounds of 10,000 tree entries, 1,000 selected blobs, 256 KiB per file, and 20 MiB aggregate selected size. Per-file oversize is an intentional exclusion; tree, selected-blob, aggregate-size, and malformed-tree results are job-level failures.
 - **Completed in worker and status API:** enforce an overall five-minute processing deadline and map selection, GitHub, lock-loss, and persistence errors to sanitized lifecycle codes. The job detail and history endpoints expose only approved public failure codes and fixed messages.
 
-### 3. JavaScript and TypeScript analysis — **Planned**
+### 3. JavaScript and TypeScript analysis — **In progress (M6.1 feasibility only)**
 
-- Define a language-neutral analyzer contract and shared analysis pipeline.
-- Detect file languages and likely entry points.
-- Extract JavaScript and TypeScript symbols and imports.
+- **Completed (M6.1 spike):** define a replaceable parser interface and a TypeScript Compiler API adapter using `createSourceFile` for JS, JSX, TS, and TSX, with explicit extension mapping, bounded syntactic declaration/import summaries, parser diagnostics, UTF-16 source ranges, and malformed-source recovery.
+- **Completed (M6.1 spike):** prototype a bounded Node worker-thread client with a fixed safe error contract, timeout termination, cleanup, replacement, bounded queue/results, no inherited environment, and Next.js trace configuration for the worker assets. This prototype is not integrated with indexing or startup.
+- **Not implemented:** shared persisted analysis lifecycle, symbols/import extraction, and resolution. Parser references are syntactic only; no type-checker or compiler import resolution is used.
+- Detect file languages (language labels exist already) and implement an evidence-backed likely-entry-point heuristic. Existing indexing currently writes `is_entry_point = false` for all files.
+- Extract JavaScript and TypeScript symbols and imports with stable evidence locations.
 - Persist import/dependency edges with file and source-location evidence.
 - Keep extension points clear for future analyzers without implementing other languages now.
+- **M6.2 gate:** design and validate analysis-run/snapshot pinning, persistence constraints, worker ownership and publication semantics before connecting any parser to the existing repository indexing worker. Analysis failures must not affect successful repository snapshots or browsing.
+- Future analysis results must report analyzed and skipped indexed-source counts, explicit skip reasons, and incomplete coverage rather than silently omitting files. Future dependency exploration must provide an accessible dependency list alongside a bounded interactive visual graph.
+
+M6.1 measured TypeScript 5.9.3 on Windows x64 / Node 22.17.0. Limits and timings are documented in `docs/ARCHITECTURE.md` and the Evidence Pack; parser timeout, memory, AST, and run-level limits remain provisional pending broader measurement. Linux compatibility and clean production-only installation are outstanding.
 
 ### 4. Repository exploration and dependency mapping — **Planned**
 
