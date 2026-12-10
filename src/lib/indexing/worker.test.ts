@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { GitHubApiError, type GitHubTreeEntry } from "../github/client";
 import { parseRepositoryUrl } from "../github/repository-url";
 import type { ClaimedIndexingJob, RecoverInterruptedJobsResult } from "./lifecycle";
+import type { ClaimedAnalysisRun } from "../analysis/persistence";
 import { createIndexingWorker, WORKER_LIMITS } from "./worker";
 
 const jobId = "9be2fc31-3bf1-4333-9b8f-1b343b9c21e3";
@@ -26,6 +27,10 @@ function job(overrides: Partial<ClaimedIndexingJob> = {}): ClaimedIndexingJob {
   };
 }
 
+function analysisJob(id = "a9e6247a-83de-46cf-bd2f-c3b6c5622340"): ClaimedAnalysisRun {
+  return { id, repositoryId, snapshotId: jobId, pipelineVersion: "repo-analysis-m6.4.0", parserVersion: "typescript-5.9.3", status: "running", attemptCount: 1, filesTotal: 0, filesProcessed: 0, filesAnalyzed: 0, filesSkipped: 0, symbolsTotal: 0, referencesTotal: 0, coverageComplete: false, coverageReasons: [], coverageReport: null, failureCode: null };
+}
+
 function entry(path: string, sha = blobSha, size = 4): GitHubTreeEntry {
   return { path, mode: "100644", type: "blob", sha, size };
 }
@@ -40,12 +45,14 @@ async function waitFor(predicate: () => boolean): Promise<void> {
 
 function fixture(options: {
   jobs?: ClaimedIndexingJob[];
+  analysisJobs?: ClaimedAnalysisRun[];
   entries?: GitHubTreeEntry[];
   bytesBySha?: Map<string, Buffer>;
   lockAcquired?: boolean;
   lockHeld?: () => boolean;
   claimFailureOnce?: boolean;
   getBlob?: (signal: AbortSignal, sha: string) => Promise<Buffer>;
+  processAnalysisImpl?: (run: ClaimedAnalysisRun, session: import("./lifecycle").AcquiredWorkerLockSession, signal: AbortSignal, deadlineMs: number) => Promise<import("../analysis/worker").ProcessAnalysisResult>;
   deadlineMs?: number;
   concurrency?: number;
 } = {}) {
@@ -64,6 +71,7 @@ function fixture(options: {
   };
   const pool = { connect: vi.fn().mockResolvedValue(client), query: vi.fn() } as unknown as Pick<Pool, "connect" | "query">;
   const jobs = [...(options.jobs ?? [job()])];
+  const analysisJobs = [...(options.analysisJobs ?? [])];
   const claim = vi.fn(async () => {
     events.push("claim");
     if (options.claimFailureOnce && !claimFailed) {
@@ -74,6 +82,13 @@ function fixture(options: {
     if (!next) events.push("queue-empty");
     return next ? { kind: "claimed" as const, job: next } : { kind: "empty" as const };
   });
+  const claimAnalysis = vi.fn(async () => {
+    events.push("claim-analysis");
+    const next = analysisJobs.shift();
+    return next ? { kind: "claimed" as const, run: next } : { kind: "empty" as const };
+  });
+  const reconcileAnalysis = vi.fn(async () => ({ kind: "reconciled" as const, examined: 0, scheduled: 0 }));
+  const processAnalysis = vi.fn(options.processAnalysisImpl ?? (async () => { events.push("process-analysis"); return "completed" as const; }));
   const content = Buffer.from("okay", "utf8");
   const bytesBySha = options.bytesBySha ?? new Map([[blobSha, content]]);
   const github = {
@@ -89,7 +104,7 @@ function fixture(options: {
   const recover = vi.fn(async (): Promise<RecoverInterruptedJobsResult> => ({ kind: "recovered", jobsFailed: 0 }));
   const setFileTotal = vi.fn(async () => ({ kind: "updated" as const }));
   const persistBatch = vi.fn(async () => ({ kind: "updated" as const, filesInserted: 1, filesProcessed: 1 }));
-  const complete = vi.fn(async () => ({ kind: "updated" as const }));
+  const complete = vi.fn(async () => { events.push("complete-indexing"); return { kind: "updated" as const }; });
   const fail = vi.fn(async () => ({ kind: "updated" as const }));
   const createClient = vi.fn((signal: AbortSignal) => ({
     ...github,
@@ -103,6 +118,9 @@ function fixture(options: {
     createGitHubClient: createClient,
     claim,
     recover,
+    claimAnalysis,
+    reconcileAnalysis,
+    processAnalysis,
     setFileTotal,
     persistBatch,
     complete,
@@ -121,7 +139,7 @@ function fixture(options: {
     installSignalHandlers: false,
   });
   return {
-    worker, client, events, claim, github, recover, setFileTotal, persistBatch, complete, fail, createClient,
+    worker, client, events, claim, claimAnalysis, reconcileAnalysis, processAnalysis, github, recover, setFileTotal, persistBatch, complete, fail, createClient,
     get tick() { return tick; },
     setLockHeld(value: boolean) { held = () => value; },
   };
@@ -134,6 +152,8 @@ describe("createIndexingWorker", () => {
       fileFetchConcurrency: 4,
       idlePollMs: 1_000,
       lockCheckMs: 1_000,
+      analysisDeadlineMs: 60_000,
+      analysisReconcileEveryLoops: 5,
     });
     expect(() => fixture({ concurrency: 5 })).toThrow(RangeError);
     expect(() => fixture({ deadlineMs: 300_001 })).toThrow(RangeError);
@@ -147,6 +167,48 @@ describe("createIndexingWorker", () => {
     expect(mock.recover).toHaveBeenCalledOnce();
     await waitFor(() => mock.claim.mock.calls.length > 0);
     expect(mock.recover.mock.invocationCallOrder[0]).toBeLessThan(mock.claim.mock.invocationCallOrder[0]);
+    if (result.kind === "started") await result.stop();
+  });
+
+  it("alternates between ready indexing and analysis work without starving either queue", async () => {
+    const mock = fixture({ jobs: [job(), job({ id: "79be2fc1-3bf1-4333-9b8f-1b343b9c21e4" })], analysisJobs: [analysisJob(), analysisJob("b9e6247a-83de-46cf-bd2f-c3b6c5622344")] });
+    const result = await mock.worker.start();
+    await waitFor(() => mock.complete.mock.calls.length === 2 && mock.processAnalysis.mock.calls.length === 2);
+    const claims = mock.events.filter((event) => event === "claim" || event === "claim-analysis");
+    expect(claims.slice(0, 4)).toEqual(["claim", "claim-analysis", "claim", "claim-analysis"]);
+    expect(mock.reconcileAnalysis).toHaveBeenCalled();
+    if (result.kind === "started") await result.stop();
+  });
+
+  it("keeps indexing available when analysis reconciliation or claiming fails", async () => {
+    const mock = fixture({ jobs: [job(), job({ id: "79be2fc1-3bf1-4333-9b8f-1b343b9c21e4" })] });
+    mock.reconcileAnalysis.mockRejectedValueOnce(new Error("private analysis schema failure"));
+    mock.claimAnalysis.mockRejectedValueOnce(new Error("private analysis claim failure"));
+    const result = await mock.worker.start();
+    await waitFor(() => mock.complete.mock.calls.length === 2);
+    expect(mock.fail).not.toHaveBeenCalled();
+    if (result.kind === "started") await result.stop();
+  });
+
+  it("aborts active analysis immediately when advisory-lock ownership is lost", async () => {
+    let notifyStarted!: () => void;
+    const started = new Promise<void>((resolve) => { notifyStarted = resolve; });
+    const mock = fixture({
+      jobs: [],
+      analysisJobs: [analysisJob()],
+      processAnalysisImpl: async (_run, _session, signal) => new Promise((resolve) => {
+        notifyStarted();
+        signal.addEventListener("abort", () => resolve("interrupted"), { once: true });
+      }),
+    });
+    const result = await mock.worker.start();
+    await started;
+    mock.setLockHeld(false);
+    mock.tick?.();
+    await waitFor(() => mock.client.release.mock.calls.length === 1);
+    expect(mock.fail).not.toHaveBeenCalled();
+    expect(mock.processAnalysis).toHaveBeenCalledOnce();
+    expect(mock.client.release).toHaveBeenCalledWith(true);
     if (result.kind === "started") await result.stop();
   });
 

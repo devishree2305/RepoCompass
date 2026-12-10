@@ -1,15 +1,23 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { assertDedicatedIntegrationDatabaseUrl } from "../../../src/lib/db/integration-test-database";
 import {
+  claimNextQueuedAnalysisRun,
   completeAnalysisRun,
   createAnalysisRun,
   failAnalysisRun,
   getPublishedAnalysisRun,
   persistAnalysisBatch,
+  reconcileSuccessfulSnapshots,
+  recoverInterruptedAnalysisRuns,
+  retryFailedAnalysisRun,
   startAnalysisRun,
 } from "../../../src/lib/analysis/persistence";
+import { acquireIndexingWorkerLock, INDEXING_WORKER_LOCK_KEY } from "../../../src/lib/indexing/worker-lock";
+import { processClaimedAnalysisRun, type AnalysisWorkerDependencies } from "../../../src/lib/analysis/worker";
+import { analyzeSnapshotFiles } from "../../../src/lib/analysis/repository-analysis";
+import parserCore from "../../../src/lib/analysis/typescript-parser-core.cjs";
 import type { AnalysisReferenceInput } from "../../../src/lib/analysis/persistence";
 import type { ParseSummary } from "../../../src/lib/analysis/types";
 
@@ -76,6 +84,104 @@ function internalRef(parse: ParseSummary, targetFileId: string): AnalysisReferen
 }
 
 describe("analysis persistence PostgreSQL integration", () => {
+  it("reconciles and executes a snapshot-pinned synthetic analysis under the worker advisory lock", async () => {
+    const fixture = await fixtureSnapshot(["src/main.ts", "src/target.ts"]);
+    const main = 'import { answer } from "./target"; export const result = answer;';
+    const target = "export const answer = 42;";
+    await db().query("UPDATE repository_files SET content = $2, size_bytes = $3, content_sha256 = $4 WHERE id = $1", [fixture.fileIds.get("src/main.ts"), main, Buffer.byteLength(main), createHash("sha256").update(main).digest("hex")]);
+    await db().query("UPDATE repository_files SET content = $2, size_bytes = $3, content_sha256 = $4 WHERE id = $1", [fixture.fileIds.get("src/target.ts"), target, Buffer.byteLength(target), createHash("sha256").update(target).digest("hex")]);
+
+    const acquired = await acquireIndexingWorkerLock(db());
+    if (acquired.kind !== "acquired") throw new Error("Stop other RepoCompass worker processes before this integration test.");
+    try {
+      const reconciled = await reconcileSuccessfulSnapshots({ workerSession: acquired.lock.session, repositoryId: fixture.repositoryId });
+      expect(reconciled).toEqual({ kind: "reconciled", examined: 1, scheduled: 1 });
+      expect(await reconcileSuccessfulSnapshots({ workerSession: acquired.lock.session, repositoryId: fixture.repositoryId })).toEqual({ kind: "reconciled", examined: 0, scheduled: 0 });
+      const claimed = await claimNextQueuedAnalysisRun({ workerSession: acquired.lock.session });
+      expect(claimed.kind).toBe("claimed");
+      if (claimed.kind !== "claimed") return;
+
+      const parser = { parse: async ({ fileName, sourceText }: { fileName: string; sourceText: string }) => parserCore.parseSource(fileName, sourceText) };
+      const dependencies: AnalysisWorkerDependencies = {
+        createParser: () => ({ ...parser, dispose: async () => undefined }),
+        analyze: analyzeSnapshotFiles,
+        persistBatch: (id, files, workerSession) => persistAnalysisBatch(id, files, { workerSession }),
+        complete: (id, coverage, workerSession) => completeAnalysisRun(id, coverage, { workerSession }),
+        fail: (id, code, workerSession) => failAnalysisRun(id, code, { workerSession }),
+        retry: (id, workerSession) => retryFailedAnalysisRun(id, { workerSession }),
+      };
+      expect(await processClaimedAnalysisRun(claimed.run, acquired.lock.session, new AbortController().signal, dependencies)).toBe("completed");
+      const state = await db().query<{ status: string; files_total: number; files_processed: number; files_analyzed: number; references_total: number }>(
+        "SELECT status, files_total, files_processed, files_analyzed, references_total FROM analysis_runs WHERE id = $1", [claimed.run.id],
+      );
+      expect(state.rows[0]).toMatchObject({ status: "succeeded", files_total: 2, files_processed: 2, files_analyzed: 2, references_total: 1 });
+      const reference = await db().query<{ target_file_id: string }>("SELECT target_file_id FROM analysis_references WHERE run_id = $1", [claimed.run.id]);
+      expect(reference.rows[0]?.target_file_id).toBe(fixture.fileIds.get("src/target.ts"));
+    } finally {
+      await acquired.lock.release();
+    }
+  });
+
+  it("atomically claims two different runs and recovers only the selected stale attempt", async () => {
+    const first = await fixtureSnapshot(["src/a.ts"]);
+    const second = await fixtureSnapshot(["src/b.ts"]);
+    const firstRun = await createAnalysisRun({ repositoryId: first.repositoryId, snapshotId: first.snapshotId, pipelineVersion: "claim-test-a", parserVersion: "5.9.3", filesTotal: 1 }, { pool: db() });
+    const secondRun = await createAnalysisRun({ repositoryId: second.repositoryId, snapshotId: second.snapshotId, pipelineVersion: "claim-test-b", parserVersion: "5.9.3", filesTotal: 1 }, { pool: db() });
+    if (firstRun.kind !== "ok" || secondRun.kind !== "ok") throw new Error("Expected queued analysis fixtures.");
+    const [claimA, claimB] = await Promise.all([
+      claimNextQueuedAnalysisRun({ pool: db(), snapshotId: first.snapshotId }),
+      claimNextQueuedAnalysisRun({ pool: db(), snapshotId: first.snapshotId }),
+    ]);
+    expect([claimA.kind, claimB.kind].sort()).toEqual(["claimed", "empty"]);
+    const claimed = claimA.kind === "claimed" ? claimA : claimB.kind === "claimed" ? claimB : null;
+    if (!claimed) throw new Error("Exactly one concurrent claim should own the queued run.");
+    const other = await claimNextQueuedAnalysisRun({ pool: db(), snapshotId: second.snapshotId });
+    expect(other).toMatchObject({ kind: "claimed", run: { id: secondRun.value.run.id } });
+
+    const acquired = await acquireIndexingWorkerLock(db());
+    if (acquired.kind !== "acquired") throw new Error("Stop other RepoCompass worker processes before recovery integration checks.");
+    try {
+      const recovered = await recoverInterruptedAnalysisRuns(acquired.lock.session, { runId: claimed.run.id });
+      expect(recovered).toEqual({ kind: "recovered", requeued: 1, failed: 0 });
+      const state = await db().query<{ status: string; files_processed: number; attempt_count: number }>("SELECT status, files_processed, attempt_count FROM analysis_runs WHERE id = $1", [claimed.run.id]);
+      expect(state.rows[0]).toMatchObject({ status: "queued", files_processed: 0, attempt_count: 1 });
+      const untouched = await db().query<{ status: string }>("SELECT status FROM analysis_runs WHERE id = $1", [other.kind === "claimed" ? other.run.id : "00000000-0000-4000-8000-000000000000"]);
+      expect(untouched.rows[0]?.status).toBe("running");
+    } finally {
+      await acquired.lock.release();
+    }
+  });
+
+  it("rolls back an in-flight analysis write if the advisory lock disappears before commit", async () => {
+    const fixture = await fixtureSnapshot(["src/main.ts"]);
+    const created = await createAnalysisRun({ repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, pipelineVersion: "lock-loss-test", parserVersion: "5.9.3", filesTotal: 1 }, { pool: db() });
+    if (created.kind !== "ok") throw new Error("Expected a lock-loss fixture run.");
+    await startAnalysisRun(created.value.run.id, { pool: db() });
+    const acquired = await acquireIndexingWorkerLock(db());
+    if (acquired.kind !== "acquired") throw new Error("Stop other RepoCompass worker processes before this integration test.");
+    try {
+      let ownershipChecks = 0;
+      const workerSession = {
+        client: acquired.lock.client,
+        async assertHeld() {
+          ownershipChecks += 1;
+          if (ownershipChecks < 3) return true;
+          await acquired.lock.client.query(
+            "SELECT pg_advisory_unlock($1::integer, $2::integer)",
+            [INDEXING_WORKER_LOCK_KEY.namespace, INDEXING_WORKER_LOCK_KEY.id],
+          );
+          return false;
+        },
+      };
+      expect(await persistAnalysisBatch(created.value.run.id, [{ fileId: fixture.fileIds.get("src/main.ts")!, outcome: "parsed", analysis: summary(false, false), references: [] }], { workerSession })).toEqual({ kind: "worker_lock_lost" });
+      expect(ownershipChecks).toBe(3);
+      const rows = await db().query("SELECT id FROM analysis_file_results WHERE run_id = $1", [created.value.run.id]);
+      expect(rows.rowCount).toBe(0);
+    } finally {
+      await acquired.lock.release();
+    }
+  });
+
   it("persists an idempotent run, exact parser evidence, and publishes complete coverage", async () => {
     const fixture = await fixtureSnapshot(["src/main.ts", "src/target.ts"]);
     const input = { repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, pipelineVersion: "m6.2", parserVersion: "5.9.3", filesTotal: 1 };

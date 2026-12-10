@@ -2,11 +2,15 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import {
+  claimNextQueuedAnalysisRun,
   completeAnalysisRun,
   createAnalysisRun,
   failAnalysisRun,
   getPublishedAnalysisRun,
   persistAnalysisBatch,
+  reconcileSuccessfulSnapshots,
+  recoverInterruptedAnalysisRuns,
+  retryFailedAnalysisRun,
   startAnalysisRun,
   type AnalysisRun,
 } from "./persistence";
@@ -77,7 +81,7 @@ describe("analysis persistence", () => {
     const started = makeRun({ status: "running", attemptCount: 1 });
     const db = fakeDb((sql) => sql.includes("UPDATE analysis_runs") ? { rows: [started] } : { rows: [] });
     expect(await startAnalysisRun(runId, { pool: db.pool })).toEqual({ kind: "ok", value: started });
-    expect(db.calls.find((call) => call.sql.includes("attempt_count < 10"))?.sql).toBeTruthy();
+    expect(db.calls.find((call) => call.sql.includes("attempt_count < $2"))?.values).toEqual([runId, 3]);
   });
 
   it("requires file outcomes to match parser diagnostics and truncation state", async () => {
@@ -172,5 +176,93 @@ describe("analysis persistence", () => {
     expect(await getPublishedAnalysisRun(snapshotId, "m6.2", "5.9.3", { pool: pool as never })).toEqual({ kind: "ok", value: published });
     expect(pool.query.mock.calls[0][0]).toContain("status IN ('succeeded', 'partial')");
     expect(await getPublishedAnalysisRun(snapshotId, "m6.2", "5.9.3", { pool: { query: vi.fn(async () => { throw new Error("secret"); }) } as never })).toEqual({ kind: "database_failure" });
+  });
+
+  it("claims queued analysis work with SKIP LOCKED on the held session", async () => {
+    const claimed = makeRun({ status: "running", attemptCount: 1 });
+    const db = fakeDb((sql) => sql.includes("WITH next_run") ? { rows: [claimed] } : { rows: [] });
+    const assertHeld = vi.fn(async () => true);
+    expect(await claimNextQueuedAnalysisRun({ workerSession: { client: db.client, assertHeld } })).toEqual({ kind: "claimed", run: claimed });
+    expect(db.calls.find((call) => call.sql.includes("WITH next_run"))?.sql).toContain("FOR UPDATE SKIP LOCKED");
+    expect(assertHeld).toHaveBeenCalledTimes(3);
+    expect(db.pool.connect).not.toHaveBeenCalled();
+    expect(db.client.release).not.toHaveBeenCalled();
+  });
+
+  it("rolls back a claimed run if advisory-lock ownership is lost before commit", async () => {
+    const db = fakeDb((sql) => sql.includes("WITH next_run") ? { rows: [makeRun({ status: "running", attemptCount: 1 })] } : { rows: [] });
+    const assertHeld = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(await claimNextQueuedAnalysisRun({ workerSession: { client: db.client, assertHeld } })).toEqual({ kind: "worker_lock_lost" });
+    expect(db.query.mock.calls.map(([sql]) => sql)).toContain("ROLLBACK");
+    expect(db.query.mock.calls.map(([sql]) => sql)).not.toContain("COMMIT");
+  });
+
+  it("discards a worker client when rollback fails", async () => {
+    const db = fakeDb(() => { throw new Error("private database diagnostic"); });
+    db.query.mockImplementation(async (sql: string, values?: unknown[]) => {
+      db.calls.push({ sql, values });
+      if (sql === "BEGIN") return { rows: [], rowCount: 0 } as never;
+      if (sql === "ROLLBACK") throw new Error("rollback diagnostic");
+      throw new Error("private database diagnostic");
+    });
+    expect(await claimNextQueuedAnalysisRun({ workerSession: { client: db.client, assertHeld: async () => true } })).toEqual({ kind: "database_failure" });
+    expect(db.client.release).toHaveBeenCalledWith(true);
+  });
+
+  it("reconciles a bounded page of successful snapshots using versioned uniqueness", async () => {
+    const db = fakeDb((sql) => {
+      if (sql.includes("NOT EXISTS")) return { rows: [{ repositoryId: repoId, snapshotId, filesTotal: 2 }] };
+      if (sql.includes("INSERT INTO analysis_runs")) return { rows: [], rowCount: 1 };
+      throw new Error("unexpected query");
+    });
+    expect(await reconcileSuccessfulSnapshots({ pool: db.pool, limit: 2 })).toEqual({ kind: "reconciled", examined: 1, scheduled: 1 });
+    expect(db.calls.find((call) => call.sql.includes("NOT EXISTS"))?.values?.[2]).toBe(2);
+    expect(db.calls.find((call) => call.sql.includes("INSERT INTO analysis_runs"))?.sql).toContain("ON CONFLICT (snapshot_id, pipeline_version, parser_version) DO NOTHING");
+  });
+
+  it("requeues interrupted attempts below the bound and terminally fails exhausted attempts", async () => {
+    const db = fakeDb((sql) => {
+      if (sql.includes("SELECT id, attempt_count")) return { rows: [{ id: runId, attemptCount: 1, status: "running" }, { id: randomUUID(), attemptCount: 3, status: "running" }] };
+      if (sql.includes("DELETE FROM analysis_file_results")) return { rows: [], rowCount: 1 };
+      if (sql.includes("SET status = 'queued'")) return { rows: [], rowCount: 1 };
+      if (sql.includes("SET status = 'failed'")) return { rows: [], rowCount: 1 };
+      throw new Error("unexpected query");
+    });
+    expect(await recoverInterruptedAnalysisRuns({ client: db.client, assertHeld: async () => true })).toEqual({ kind: "recovered", requeued: 1, failed: 1 });
+    expect(db.calls.find((call) => call.sql.includes("SELECT id, attempt_count"))?.sql).toContain("LIMIT $1");
+    expect(db.calls.find((call) => call.sql.includes("SELECT id, attempt_count"))?.values).toEqual([100, null, ["analysis_timeout", "analysis_persistence_failed", "analysis_unavailable", "unknown_error"], 3]);
+    expect(db.calls.filter((call) => call.sql.includes("DELETE FROM analysis_file_results"))).toHaveLength(1);
+  });
+
+  it("clears only retryable failed runs before requeueing", async () => {
+    const db = fakeDb((sql) => {
+      if (sql.includes("SELECT status, failure_code")) return { rows: [{ status: "failed", failureCode: "analysis_timeout", attemptCount: 1 }] };
+      if (sql.includes("DELETE FROM analysis_file_results")) return { rows: [], rowCount: 1 };
+      if (sql.includes("SET status = 'queued'")) return { rows: [], rowCount: 1 };
+      throw new Error("unexpected query");
+    });
+    expect(await retryFailedAnalysisRun(runId, { pool: db.pool })).toEqual({ kind: "ok", value: null });
+    expect(db.calls.find((call) => call.sql.includes("DELETE FROM analysis_file_results"))?.values).toEqual([runId]);
+    expect(db.calls.find((call) => call.sql.includes("SET status = 'queued'"))?.sql).toContain("references_total = 0");
+  });
+
+  it("recovers a transient failure if shutdown occurs between failure and retry reset", async () => {
+    const db = fakeDb((sql) => {
+      if (sql.includes("SELECT id, attempt_count")) return { rows: [{ id: runId, attemptCount: 1, status: "failed" }] };
+      if (sql.includes("DELETE FROM analysis_file_results")) return { rows: [], rowCount: 1 };
+      if (sql.includes("SET status = 'queued'")) return { rows: [], rowCount: 1 };
+      throw new Error("unexpected query");
+    });
+    expect(await recoverInterruptedAnalysisRuns({ client: db.client, assertHeld: async () => true }, { runId })).toEqual({ kind: "recovered", requeued: 1, failed: 0 });
+    expect(db.calls.find((call) => call.sql.includes("SELECT id, attempt_count"))?.sql).toContain("failure_code = ANY($3::text[])");
+    expect(db.calls.find((call) => call.sql.includes("DELETE FROM analysis_file_results"))?.values).toEqual([runId]);
+  });
+
+  it("does not retry deterministic or unknown non-allowlisted analysis failures", async () => {
+    const db = fakeDb((sql) => sql.includes("SELECT status, failure_code")
+      ? { rows: [{ status: "failed", failureCode: "unsupported_language", attemptCount: 1 }] }
+      : { rows: [] });
+    expect(await retryFailedAnalysisRun(runId, { pool: db.pool })).toEqual({ kind: "invalid_transition" });
+    expect(db.calls.some((call) => call.sql.includes("DELETE FROM analysis_file_results"))).toBe(false);
   });
 });

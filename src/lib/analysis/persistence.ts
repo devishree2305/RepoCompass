@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { getPool } from "../db/pool";
 import { isSafeRelativePosixPath } from "../indexing/file-selection";
+import type { AcquiredWorkerLockSession } from "../indexing/lifecycle";
 import type { DependencyGraph, GraphResolution } from "./dependency-graph";
 import type { ModuleBinding, ParseSummary, ParserDiagnostic, SourceRange, SyntacticModuleReference, SyntacticSymbol } from "./types";
 
@@ -10,12 +11,25 @@ const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$/;
 const SAFE_REASON = /^[a-z][a-z0-9_]{0,63}$/;
 const FAILURE_CODES = new Set(["analysis_interrupted", "analysis_timeout", "analysis_persistence_failed", "analysis_unavailable", "unknown_error"]);
 const FILE_FAILURE_CODES = new Set([...FAILURE_CODES, "invalid_source", "parser_timeout", "parser_unavailable", "parser_queue_full", "parser_failure"]);
-export const ANALYSIS_PERSISTENCE_LIMITS = Object.freeze({ maxFilesPerRun: 1_000, maxFilesPerBatch: 100, maxRowsPerBatch: 10_000, maxBulkInsertRowsPerTable: 3_000, maxBatchBytes: 4 * 1024 * 1024, maxDiagnosticsPerFile: 100, maxCoverageReasons: 100 });
+export const ANALYSIS_PERSISTENCE_LIMITS = Object.freeze({ maxFilesPerRun: 1_000, maxFilesPerBatch: 100, maxRowsPerBatch: 10_000, maxBulkInsertRowsPerTable: 3_000, maxBatchBytes: 4 * 1024 * 1024, maxDiagnosticsPerFile: 100, maxCoverageReasons: 100, maxAttempts: 3, maxRecoveryBatch: 100 });
 
 export interface AnalysisRunInput { repositoryId: string; snapshotId: string; pipelineVersion: string; parserVersion: string; filesTotal: number }
 export interface AnalysisRun { id: string; repositoryId: string; snapshotId: string; pipelineVersion: string; parserVersion: string; status: "queued" | "running" | "succeeded" | "partial" | "failed"; attemptCount: number; filesTotal: number; filesProcessed: number; filesAnalyzed: number; filesSkipped: number; symbolsTotal: number; referencesTotal: number; coverageComplete: boolean; coverageReasons: string[]; coverageReport: DependencyGraph["coverage"] | null; failureCode: string | null }
-export type AnalysisPersistenceResult<T> = { kind: "ok"; value: T } | { kind: "not_found" | "snapshot_unavailable" | "snapshot_target_conflict" | "identity_conflict" | "invalid_transition" | "progress_conflict" | "invalid_input" | "database_failure" };
+export type AnalysisPersistenceResult<T> = { kind: "ok"; value: T } | { kind: "not_found" | "snapshot_unavailable" | "snapshot_target_conflict" | "identity_conflict" | "invalid_transition" | "progress_conflict" | "invalid_input" | "database_failure" | "worker_lock_lost" };
 export type CreateAnalysisRunResult = AnalysisPersistenceResult<{ run: AnalysisRun; created: boolean }>;
+
+export interface AnalysisWorkerConnection {
+  pool?: Pick<Pool, "connect">;
+  /** Mutations use the exact session that owns the worker advisory lock. */
+  workerSession?: AcquiredWorkerLockSession;
+}
+
+export interface ClaimedAnalysisRun extends AnalysisRun {
+  status: "running";
+}
+export type ClaimAnalysisRunResult = { kind: "claimed"; run: ClaimedAnalysisRun } | { kind: "empty" | "database_failure" | "worker_lock_lost" };
+export type ReconcileAnalysisResult = { kind: "reconciled"; examined: number; scheduled: number } | { kind: "database_failure" | "worker_lock_lost" | "invalid_input" };
+export type RecoverAnalysisResult = { kind: "recovered"; requeued: number; failed: number } | { kind: "database_failure" | "worker_lock_lost" };
 
 export interface AnalysisReferenceInput {
   reference: SyntacticModuleReference;
@@ -29,9 +43,9 @@ export type AnalysisCoverage = DependencyGraph["coverage"];
 export interface AnalysisBatchResult { filesProcessed: number; filesAnalyzed: number; filesSkipped: number; symbolsInserted: number; referencesInserted: number }
 
 type RunRow = AnalysisRun;
-type TxResult<T> = { ok: true; value: T } | { ok: false };
+type TxResult<T> = { ok: true; value: T } | { ok: false; workerLockLost?: boolean };
 
-export async function createAnalysisRun(input: AnalysisRunInput, options: { pool?: Pick<Pool, "connect"> } = {}): Promise<CreateAnalysisRunResult> {
+export async function createAnalysisRun(input: AnalysisRunInput, options: AnalysisWorkerConnection = {}): Promise<CreateAnalysisRunResult> {
   if (!validRunInput(input)) return { kind: "invalid_input" };
   const result = await transact(options.pool, async (client) => {
     const snapshot = await client.query<{ status: string }>(
@@ -58,30 +72,157 @@ export async function createAnalysisRun(input: AnalysisRunInput, options: { pool
     if (!row) throw new Error("Analysis run identity lookup failed.");
     if (row.repositoryId !== input.repositoryId || row.filesTotal !== input.filesTotal) return { kind: "identity_conflict" } as const;
     return { run: row, created: inserted.rows.length === 1 } as const;
-  });
-  if (!result.ok) return { kind: "database_failure" };
+  }, options.workerSession);
+  if (!result.ok) return result.workerLockLost ? { kind: "worker_lock_lost" } : { kind: "database_failure" };
   return result.value.kind === "snapshot_unavailable" || result.value.kind === "identity_conflict"
     ? result.value : { kind: "ok", value: result.value };
 }
 
-export async function startAnalysisRun(runId: string, options: { pool?: Pick<Pool, "connect"> } = {}): Promise<AnalysisPersistenceResult<AnalysisRun>> {
+/** Claim one queued analysis run atomically; another worker skips its row lock. */
+export async function claimNextQueuedAnalysisRun(options: AnalysisWorkerConnection & { snapshotId?: string } = {}): Promise<ClaimAnalysisRunResult> {
+  if (options.snapshotId !== undefined && !isUuid(options.snapshotId)) return { kind: "database_failure" };
+  const result = await transact(options.pool, async (client) => {
+    const claimed = await client.query<RunRow>(
+      `WITH next_run AS (
+         SELECT id FROM analysis_runs WHERE status = 'queued'
+           AND attempt_count < $2 AND ($1::uuid IS NULL OR snapshot_id = $1)
+         ORDER BY created_at ASC, id ASC FOR UPDATE SKIP LOCKED LIMIT 1
+       )
+       UPDATE analysis_runs AS run
+       SET status = 'running', started_at = now(), finished_at = NULL, failure_code = NULL,
+           attempt_count = attempt_count + 1
+       FROM next_run WHERE run.id = next_run.id AND run.status = 'queued'
+         AND run.attempt_count < $2
+       RETURNING ${qualifyRunProjection("run")}`,
+      [options.snapshotId ?? null, ANALYSIS_PERSISTENCE_LIMITS.maxAttempts],
+    );
+    const row = claimed.rows[0];
+    return row ? { kind: "claimed", run: row as ClaimedAnalysisRun } as const : { kind: "empty" } as const;
+  }, options.workerSession);
+  if (!result.ok) return result.workerLockLost ? { kind: "worker_lock_lost" } : { kind: "database_failure" };
+  return result.value;
+}
+
+/**
+ * Bounded idempotent reconciliation for older successful snapshots. Any run
+ * status counts as scheduled, so terminal runs are never re-enqueued here.
+ */
+export async function reconcileSuccessfulSnapshots(
+  options: AnalysisWorkerConnection & { limit?: number; repositoryId?: string } = {},
+): Promise<ReconcileAnalysisResult> {
+  const limit = options.limit ?? 5;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25 || (options.repositoryId !== undefined && !isUuid(options.repositoryId))) return { kind: "invalid_input" };
+  const result = await transact(options.pool, async (client) => {
+    const candidates = await client.query<{ repositoryId: string; snapshotId: string; filesTotal: number }>(
+      `SELECT job.repository_id AS "repositoryId", job.id AS "snapshotId",
+              count(file.id)::integer AS "filesTotal"
+       FROM indexing_jobs AS job
+       LEFT JOIN repository_files AS file ON file.indexing_job_id = job.id AND file.file_type = 'source'
+       WHERE job.status = 'succeeded'
+         AND ($4::uuid IS NULL OR job.repository_id = $4)
+         AND NOT EXISTS (
+           SELECT 1 FROM analysis_runs AS existing
+           WHERE existing.snapshot_id = job.id
+             AND existing.pipeline_version = $1 AND existing.parser_version = $2
+         )
+       GROUP BY job.id, job.repository_id, job.finished_at
+       ORDER BY job.finished_at ASC, job.id ASC
+       LIMIT $3`,
+      [ANALYSIS_PIPELINE_VERSION, ANALYSIS_PARSER_VERSION, limit, options.repositoryId ?? null],
+    );
+    let scheduled = 0;
+    for (const candidate of candidates.rows) {
+      if (!validRunInput({ ...candidate, pipelineVersion: ANALYSIS_PIPELINE_VERSION, parserVersion: ANALYSIS_PARSER_VERSION })) {
+        throw new Error("Snapshot analysis manifest exceeded the supported bound.");
+      }
+      const inserted = await client.query(
+        `INSERT INTO analysis_runs (id, repository_id, snapshot_id, pipeline_version, parser_version, files_total)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (snapshot_id, pipeline_version, parser_version) DO NOTHING`,
+        [randomUUID(), candidate.repositoryId, candidate.snapshotId, ANALYSIS_PIPELINE_VERSION, ANALYSIS_PARSER_VERSION, candidate.filesTotal],
+      );
+      scheduled += inserted.rowCount ?? 0;
+    }
+    return { kind: "reconciled", examined: candidates.rows.length, scheduled } as const;
+  }, options.workerSession);
+  if (!result.ok) return result.workerLockLost ? { kind: "worker_lock_lost" } : { kind: "database_failure" };
+  return result.value;
+}
+
+/** Recover interrupted runs only after caller has acquired the worker lock. */
+export async function recoverInterruptedAnalysisRuns(
+  workerSession: AcquiredWorkerLockSession,
+  options: { runId?: string } = {},
+): Promise<RecoverAnalysisResult> {
+  if (options.runId !== undefined && !isUuid(options.runId)) return { kind: "database_failure" };
+  const result = await transact(undefined, async (client) => {
+    const stale = await client.query<{ id: string; attemptCount: number; status: string }>(
+      `SELECT id, attempt_count AS "attemptCount", status FROM analysis_runs
+       WHERE (status = 'running'
+          OR (status = 'failed' AND failure_code = ANY($3::text[]) AND attempt_count < $4))
+         AND ($2::uuid IS NULL OR id = $2)
+       ORDER BY started_at ASC, id ASC FOR UPDATE SKIP LOCKED LIMIT $1`,
+      [ANALYSIS_PERSISTENCE_LIMITS.maxRecoveryBatch, options.runId ?? null, [...RETRYABLE_ANALYSIS_FAILURES], ANALYSIS_PERSISTENCE_LIMITS.maxAttempts],
+    );
+    let requeued = 0;
+    let failed = 0;
+    for (const run of stale.rows) {
+      if (run.status === "failed" || run.attemptCount < ANALYSIS_PERSISTENCE_LIMITS.maxAttempts) {
+        await resetUnpublishedRun(client, run.id);
+        requeued += 1;
+      } else {
+        const updated = await client.query(
+          `UPDATE analysis_runs SET status = 'failed', finished_at = now(), failure_code = 'analysis_interrupted'
+           WHERE id = $1 AND status = 'running'`, [run.id],
+        );
+        failed += updated.rowCount ?? 0;
+      }
+    }
+    return { kind: "recovered", requeued, failed } as const;
+  }, workerSession);
+  if (!result.ok) return result.workerLockLost ? { kind: "worker_lock_lost" } : { kind: "database_failure" };
+  return result.value;
+}
+
+/** Retry only a failed infrastructure run, within the run-level attempt cap. */
+export async function retryFailedAnalysisRun(runId: string, options: AnalysisWorkerConnection = {}): Promise<AnalysisPersistenceResult<null>> {
+  if (!isUuid(runId)) return { kind: "invalid_input" };
+  const result = await transact(options.pool, async (client) => {
+    const state = await client.query<{ status: string; failureCode: string | null; attemptCount: number }>(
+      "SELECT status, failure_code AS \"failureCode\", attempt_count AS \"attemptCount\" FROM analysis_runs WHERE id = $1 FOR UPDATE", [runId],
+    );
+    const run = state.rows[0];
+    if (!run) return { kind: "not_found" } as const;
+    if (run.status !== "failed" || !RETRYABLE_ANALYSIS_FAILURES.has(run.failureCode ?? "")
+      || run.attemptCount >= ANALYSIS_PERSISTENCE_LIMITS.maxAttempts) return { kind: "invalid_transition" } as const;
+    await resetUnpublishedRun(client, runId);
+    return { kind: "ok", value: null } as const;
+  }, options.workerSession);
+  return txFailureOrValue(result);
+}
+
+export const ANALYSIS_PIPELINE_VERSION = "repo-analysis-m6.4.0";
+export const ANALYSIS_PARSER_VERSION = "typescript-5.9.3";
+const RETRYABLE_ANALYSIS_FAILURES = new Set(["analysis_timeout", "analysis_persistence_failed", "analysis_unavailable", "unknown_error"]);
+
+export async function startAnalysisRun(runId: string, options: AnalysisWorkerConnection = {}): Promise<AnalysisPersistenceResult<AnalysisRun>> {
   if (!isUuid(runId)) return { kind: "invalid_input" };
   const result = await transact(options.pool, async (client) => {
     const updated = await client.query<RunRow>(
       `UPDATE analysis_runs SET status = 'running', started_at = now(), attempt_count = attempt_count + 1
-       WHERE id = $1 AND status = 'queued' AND attempt_count < 10 RETURNING ${RUN_PROJECTION}`,
-      [runId],
+       WHERE id = $1 AND status = 'queued' AND attempt_count < $2 RETURNING ${RUN_PROJECTION}`,
+      [runId, ANALYSIS_PERSISTENCE_LIMITS.maxAttempts],
     );
     return updated.rows[0] ? { kind: "ok", value: updated.rows[0] } as const : await classifyRunFailure(client, runId);
-  });
-  return result.ok ? result.value : { kind: "database_failure" };
+  }, options.workerSession);
+  return txFailureOrValue(result);
 }
 
 /** Persist each bounded batch atomically; inserted results and counters cannot diverge. */
 export async function persistAnalysisBatch(
   runId: string,
   files: readonly AnalysisFileInput[],
-  options: { pool?: Pick<Pool, "connect"> } = {},
+  options: AnalysisWorkerConnection = {},
 ): Promise<AnalysisPersistenceResult<AnalysisBatchResult>> {
   if (!isUuid(runId) || !validBatch(files)) return { kind: "invalid_input" };
   const result = await transact(options.pool, async (client) => {
@@ -178,14 +319,14 @@ export async function persistAnalysisBatch(
     );
     if (progress.rowCount !== 1) throw new AbortResult({ kind: "progress_conflict" });
     return { kind: "ok", value: { filesProcessed: files.length, filesAnalyzed, filesSkipped, symbolsInserted, referencesInserted } } as const;
-  });
-  return result.ok ? result.value : { kind: "database_failure" };
+  }, options.workerSession);
+  return txFailureOrValue(result);
 }
 
 export async function completeAnalysisRun(
   runId: string,
   coverage: AnalysisCoverage,
-  options: { pool?: Pick<Pool, "connect"> } = {},
+  options: AnalysisWorkerConnection = {},
 ): Promise<AnalysisPersistenceResult<AnalysisRun>> {
   if (!isUuid(runId) || !validCoverage(coverage)) return { kind: "invalid_input" };
   const result = await transact(options.pool, async (client) => {
@@ -207,18 +348,18 @@ export async function completeAnalysisRun(
     const row = updated.rows[0];
     if (!row) throw new AbortResult({ kind: "progress_conflict" });
     return { kind: "ok", value: row } as const;
-  });
-  return result.ok ? result.value : { kind: "database_failure" };
+  }, options.workerSession);
+  return txFailureOrValue(result);
 }
 
-export async function failAnalysisRun(runId: string, failureCode: unknown, options: { pool?: Pick<Pool, "connect"> } = {}): Promise<AnalysisPersistenceResult<null>> {
+export async function failAnalysisRun(runId: string, failureCode: unknown, options: AnalysisWorkerConnection = {}): Promise<AnalysisPersistenceResult<null>> {
   if (!isUuid(runId)) return { kind: "invalid_input" };
   const code = typeof failureCode === "string" && FAILURE_CODES.has(failureCode) ? failureCode : "unknown_error";
   const result = await transact(options.pool, async (client) => {
     const updated = await client.query("UPDATE analysis_runs SET status = 'failed', finished_at = now(), failure_code = $2 WHERE id = $1 AND status = 'running'", [runId, code]);
     return updated.rowCount === 1 ? { kind: "ok", value: null } as const : await classifyRunFailure(client, runId);
-  });
-  return result.ok ? result.value : { kind: "database_failure" };
+  }, options.workerSession);
+  return txFailureOrValue(result);
 }
 
 export async function getPublishedAnalysisRun(
@@ -309,10 +450,55 @@ function safeInt(v: unknown): v is number { return Number.isSafeInteger(v) && (v
 
 const RUN_PROJECTION = `id, repository_id AS "repositoryId", snapshot_id AS "snapshotId", pipeline_version AS "pipelineVersion", parser_version AS "parserVersion", status, attempt_count AS "attemptCount", files_total AS "filesTotal", files_processed AS "filesProcessed", files_analyzed AS "filesAnalyzed", files_skipped AS "filesSkipped", symbols_total AS "symbolsTotal", references_total AS "referencesTotal", coverage_complete AS "coverageComplete", coverage_reasons AS "coverageReasons", coverage_report AS "coverageReport", failure_code AS "failureCode"`;
 class AbortResult extends Error { constructor(readonly value: AnalysisPersistenceResult<never>) { super("Analysis transaction rejected."); } }
+class WorkerLockLost extends Error {}
 async function classifyRunFailure(client: Pick<PoolClient, "query">, runId: string) { const found = await client.query<{ status: string }>("SELECT status FROM analysis_runs WHERE id = $1", [runId]); return found.rows[0] ? { kind: "invalid_transition" } as const : { kind: "not_found" } as const; }
-async function transact<T>(pool: Pick<Pool, "connect"> | undefined, action: (client: PoolClient) => Promise<T>): Promise<TxResult<T>> {
-  let client: PoolClient | undefined; let started = false; let beginAttempted = false; let discard = false;
-  try { client = await (pool ?? getPool()).connect(); beginAttempted = true; await client.query("BEGIN"); started = true; const value = await action(client); await client.query("COMMIT"); started = false; return { ok: true, value }; }
-  catch (error) { if (client && beginAttempted && !started) discard = true; if (client && started) { try { await client.query("ROLLBACK"); } catch { discard = true; } } if (error instanceof AbortResult && !discard) return { ok: true, value: error.value as T }; return { ok: false }; }
-  finally { try { if (discard) client?.release(true); else client?.release(); } catch { /* Safe cleanup only. */ } }
+async function transact<T>(pool: Pick<Pool, "connect"> | undefined, action: (client: PoolClient) => Promise<T>, workerSession?: AcquiredWorkerLockSession): Promise<TxResult<T>> {
+  let client: PoolClient | undefined;
+  let started = false;
+  let beginAttempted = false;
+  let discard = false;
+  try {
+    client = workerSession ? workerSession.client as PoolClient : await (pool ?? getPool()).connect();
+    if (workerSession && !(await workerSession.assertHeld())) throw new WorkerLockLost();
+    beginAttempted = true;
+    await client.query("BEGIN");
+    started = true;
+    if (workerSession && !(await workerSession.assertHeld())) throw new WorkerLockLost();
+    const value = await action(client);
+    if (workerSession && !(await workerSession.assertHeld())) throw new WorkerLockLost();
+    await client.query("COMMIT");
+    started = false;
+    return { ok: true, value };
+  } catch (error) {
+    if (workerSession && beginAttempted && !started) discard = true;
+    if (client && started) {
+      try { await client.query("ROLLBACK"); }
+      catch { discard = true; }
+    }
+    if (error instanceof AbortResult && !discard) return { ok: true, value: error.value as T };
+    return { ok: false, ...(error instanceof WorkerLockLost ? { workerLockLost: true } : {}) };
+  } finally {
+    try {
+      if (client && discard) client.release(true);
+      else if (client && !workerSession) client.release();
+    } catch { /* Safe cleanup only. */ }
+  }
+}
+
+function txFailureOrValue<T>(result: TxResult<T>): T | { kind: "worker_lock_lost" } | { kind: "database_failure" } {
+  return result.ok ? result.value : result.workerLockLost ? { kind: "worker_lock_lost" } : { kind: "database_failure" };
+}
+function qualifyRunProjection(alias: string): string {
+  return RUN_PROJECTION.split(", ").map((column) => column.replace(/^([a-z_]+)/, `${alias}.$1`)).join(", ");
+}
+async function resetUnpublishedRun(client: Pick<PoolClient, "query">, runId: string): Promise<void> {
+  await client.query("DELETE FROM analysis_file_results WHERE run_id = $1", [runId]);
+  const updated = await client.query(
+    `UPDATE analysis_runs SET status = 'queued', started_at = NULL, finished_at = NULL,
+       files_processed = 0, files_analyzed = 0, files_skipped = 0, symbols_total = 0,
+       references_total = 0, coverage_complete = false, coverage_reasons = '[]'::jsonb,
+       coverage_report = NULL, failure_code = NULL
+     WHERE id = $1 AND status IN ('running', 'failed')`, [runId],
+  );
+  if (updated.rowCount !== 1) throw new Error("Analysis retry transition was inconsistent.");
 }

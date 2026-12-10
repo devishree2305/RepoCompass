@@ -97,4 +97,43 @@ describe("synthetic repository analysis", () => {
     });
     expect(JSON.stringify(result)).not.toContain("private diagnostic");
   });
+
+  it("accounts for the whole-run AST work limit and does not parse later files", async () => {
+    let calls = 0;
+    const bounded: RepositoryParser = { parse: async ({ fileName, sourceText }) => {
+      calls += 1;
+      return { ...core.parseSource(fileName, sourceText), astNodesVisited: 6 };
+    } };
+    const result = await analyzeSnapshotFiles([
+      { path: "src/a.ts", content: "export const a = 1;" },
+      { path: "src/b.ts", content: "export const b = 2;" },
+      { path: "src/c.ts", content: "export const c = 3;" },
+    ], bounded, { maxAstNodes: 10 });
+    expect(calls).toBe(2);
+    expect(result.files.map((file) => file.path)).toEqual(["src/a.ts"]);
+    expect(result.graph.coverage.skippedFiles).toEqual([
+      { path: "src/b.ts", reason: "analysis_computation_limit" },
+      { path: "src/c.ts", reason: "analysis_computation_limit" },
+    ]);
+    expect(result.graph.coverage.totalFiles).toBe(3);
+  });
+
+  it("stops parsing at whole-run symbol and summary-output limits with explicit skips", async () => {
+    let calls = 0;
+    const bounded: RepositoryParser = { parse: async ({ fileName, sourceText }) => {
+      calls += 1;
+      return core.parseSource(fileName, sourceText);
+    } };
+    const result = await analyzeSnapshotFiles([
+      { path: "src/a.ts", content: "export const a = 1;" },
+      { path: "src/b.ts", content: "export const b = 2;" },
+      { path: "src/c.ts", content: "export const c = 3;" },
+    ], bounded, { maxSymbols: 1, maxResultBytes: 1024 });
+    expect(calls).toBe(1);
+    expect(result.files.map((file) => file.path)).toEqual(["src/a.ts"]);
+    expect(result.graph.coverage.skippedFiles).toEqual([
+      { path: "src/b.ts", reason: "analysis_symbol_limit" },
+      { path: "src/c.ts", reason: "analysis_symbol_limit" },
+    ]);
+  });
 });

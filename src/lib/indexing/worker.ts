@@ -20,12 +20,23 @@ import {
   inspectRepositoryFileBytes,
   selectRepositoryFiles,
 } from "./file-selection";
+import {
+  claimNextQueuedAnalysisRun,
+  reconcileSuccessfulSnapshots,
+  recoverInterruptedAnalysisRuns,
+  type ClaimAnalysisRunResult,
+  type ClaimedAnalysisRun,
+  type ReconcileAnalysisResult,
+} from "../analysis/persistence";
+import { ANALYSIS_WORKER_LIMITS, processClaimedAnalysisRun, type ProcessAnalysisResult } from "../analysis/worker";
 
 export const WORKER_LIMITS = Object.freeze({
   jobDeadlineMs: 5 * 60 * 1_000,
   fileFetchConcurrency: 4,
   idlePollMs: 1_000,
   lockCheckMs: 1_000,
+  analysisDeadlineMs: ANALYSIS_WORKER_LIMITS.deadlineMs,
+  analysisReconcileEveryLoops: 5,
 });
 
 const COMMIT_SHA_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
@@ -40,7 +51,10 @@ export interface WorkerDependencies {
   pool: Pick<Pool, "connect" | "query">;
   createGitHubClient(signal: AbortSignal): WorkerGitHubClient;
   claim(client: PoolClient): ReturnType<typeof claimNextQueuedIndexingJob>;
-  recover(session: AcquiredWorkerLockSession): ReturnType<typeof recoverInterruptedRunningJobs>;
+  recover(session: AcquiredWorkerLockSession): Promise<{ kind: "recovered"; jobsFailed: number } | { kind: "worker_lock_not_held" | "database_failure" }>;
+  claimAnalysis(session: AcquiredWorkerLockSession): Promise<ClaimAnalysisRunResult>;
+  reconcileAnalysis(session: AcquiredWorkerLockSession): Promise<ReconcileAnalysisResult>;
+  processAnalysis(run: ClaimedAnalysisRun, session: AcquiredWorkerLockSession, signal: AbortSignal, deadlineMs: number): Promise<ProcessAnalysisResult>;
   setFileTotal(jobId: string, total: number, client: PoolClient): ReturnType<typeof setIndexingJobFileTotal>;
   persistBatch(
     jobId: string,
@@ -61,6 +75,7 @@ export interface WorkerOptions {
   concurrency?: number;
   pollIntervalMs?: number;
   lockCheckIntervalMs?: number;
+  analysisDeadlineMs?: number;
   installSignalHandlers?: boolean;
 }
 
@@ -78,10 +93,11 @@ export function createIndexingWorker(
   const concurrency = options.concurrency ?? WORKER_LIMITS.fileFetchConcurrency;
   const pollIntervalMs = options.pollIntervalMs ?? WORKER_LIMITS.idlePollMs;
   const lockCheckIntervalMs = options.lockCheckIntervalMs ?? WORKER_LIMITS.lockCheckMs;
-  if (![deadlineMs, concurrency, pollIntervalMs, lockCheckIntervalMs].every(Number.isSafeInteger) ||
+  const analysisDeadlineMs = options.analysisDeadlineMs ?? WORKER_LIMITS.analysisDeadlineMs;
+  if (![deadlineMs, concurrency, pollIntervalMs, lockCheckIntervalMs, analysisDeadlineMs].every(Number.isSafeInteger) ||
       deadlineMs <= 0 || deadlineMs > WORKER_LIMITS.jobDeadlineMs ||
       concurrency <= 0 || concurrency > WORKER_LIMITS.fileFetchConcurrency ||
-      pollIntervalMs <= 0 || lockCheckIntervalMs <= 0) {
+      pollIntervalMs <= 0 || lockCheckIntervalMs <= 0 || analysisDeadlineMs <= 0 || analysisDeadlineMs > ANALYSIS_WORKER_LIMITS.deadlineMs) {
     throw new RangeError("Worker limits must be positive safe integers.");
   }
 
@@ -94,6 +110,7 @@ export function createIndexingWorker(
   let stopRequested = false;
   let lockLost = false;
   let activeJobAbort: AbortController | undefined;
+  let activeAnalysisAbort: AbortController | undefined;
   let sleepAbort: AbortController | undefined;
   let lockCheckPromise: Promise<boolean> | undefined;
   const shutdownHandlers = new Map<NodeJS.Signals, () => void>();
@@ -145,6 +162,7 @@ export function createIndexingWorker(
           lockLost = true;
           stopRequested = true;
           activeJobAbort?.abort();
+          activeAnalysisAbort?.abort();
           sleepAbort?.abort();
         }
         return held;
@@ -154,37 +172,78 @@ export function createIndexingWorker(
   }
 
   async function runLoop(): Promise<void> {
+    let preferredQueue: "indexing" | "analysis" = "indexing";
+    let loopsSinceReconcile = 0;
+    let reconciliationDue = true;
     try {
       while (!stopRequested && !lockLost) {
         if (!(await monitorLock())) break;
-        let claimed: Awaited<ReturnType<WorkerDependencies["claim"]>>;
-        try {
-          if (!workerClient) break;
-          claimed = await dependencies.claim(workerClient);
-        } catch {
+        if (reconciliationDue || loopsSinceReconcile >= WORKER_LIMITS.analysisReconcileEveryLoops) {
+          if (!lockSession) break;
+          let reconciled: ReconcileAnalysisResult;
+          try { reconciled = await dependencies.reconcileAnalysis(lockSession); }
+          catch { reconciled = { kind: "database_failure" }; }
+          if (reconciled.kind === "worker_lock_lost") { lockLost = true; stopRequested = true; break; }
+          reconciliationDue = false;
+          loopsSinceReconcile = 0;
+          // Analysis reconciliation is best-effort; indexing must keep making progress
+          // if analysis tables are temporarily unavailable.
+          if (reconciled.kind !== "reconciled") await wait(pollIntervalMs);
+        }
+        if (!workerClient || !lockSession) break;
+        let work: { queue: "indexing"; job: ClaimedIndexingJob } | { queue: "analysis"; job: ClaimedAnalysisRun } | undefined;
+        let failedClaims = 0;
+        const queues = [preferredQueue, preferredQueue === "indexing" ? "analysis" : "indexing"] as const;
+        for (const queue of queues) {
+          let result: Awaited<ReturnType<WorkerDependencies["claim"]>> | ClaimAnalysisRunResult;
+          try {
+            result = queue === "indexing"
+              ? await dependencies.claim(workerClient)
+              : await dependencies.claimAnalysis(lockSession);
+          } catch {
+            failedClaims += 1;
+            continue;
+          }
+          if (result.kind === "worker_lock_lost") {
+            lockLost = true;
+            stopRequested = true;
+            activeAnalysisAbort?.abort();
+            break;
+          }
+          if (result.kind === "database_failure") { failedClaims += 1; continue; }
+          if (result.kind === "claimed") {
+            work = queue === "indexing"
+              ? { queue, job: (result as Awaited<ReturnType<WorkerDependencies["claim"]>> & { kind: "claimed" }).job }
+              : { queue, job: (result as Extract<ClaimAnalysisRunResult, { kind: "claimed" }>).run };
+            break;
+          }
+        }
+        if (lockLost) break;
+        if (!work) {
+          loopsSinceReconcile += 1;
+          if (failedClaims === 2) { await wait(pollIntervalMs); continue; }
           await wait(pollIntervalMs);
           continue;
         }
-        if (claimed.kind === "database_failure") {
-          await wait(pollIntervalMs);
-          continue;
+        preferredQueue = work.queue === "indexing" ? "analysis" : "indexing";
+        loopsSinceReconcile += 1;
+        if (work.queue === "indexing") {
+          if (await processJob(work.job)) reconciliationDue = true;
+        } else {
+          await processAnalysis(work.job);
         }
-        if (claimed.kind === "empty") {
-          await wait(pollIntervalMs);
-          continue;
-        }
-        await processJob(claimed.job);
       }
     } finally {
       await cleanup();
     }
   }
 
-  async function processJob(job: ClaimedIndexingJob): Promise<void> {
+  async function processJob(job: ClaimedIndexingJob): Promise<boolean> {
     const operationClient = workerClient;
-    if (!operationClient) return;
+    if (!operationClient) return false;
     const controller = new AbortController();
     activeJobAbort = controller;
+    let succeeded = false;
     let deadlineExceeded = false;
     const deadline = setTimeout(() => {
       deadlineExceeded = true;
@@ -262,6 +321,7 @@ export function createIndexingWorker(
       const completed = await dependencies.complete(job.id, operationClient);
       assertWithinDeadline();
       if (completed.kind !== "updated") throw new WorkerRunError("file_persistence_failed");
+      succeeded = true;
     } catch (error) {
       const code: IndexingFailureCode = deadlineExceeded
         ? "indexing_timeout"
@@ -283,9 +343,23 @@ export function createIndexingWorker(
       clearTimeout(deadline);
       if (activeJobAbort === controller) activeJobAbort = undefined;
     }
+    return succeeded;
 
     function assertWithinDeadline(): void {
       if (deadlineExceeded) throw new WorkerRunError("indexing_timeout");
+    }
+  }
+
+  async function processAnalysis(run: ClaimedAnalysisRun): Promise<void> {
+    if (!lockSession) return;
+    const controller = new AbortController();
+    activeAnalysisAbort = controller;
+    try {
+      await dependencies.processAnalysis(run, lockSession, controller.signal, analysisDeadlineMs);
+    } catch {
+      // Unexpected analysis exceptions leave the run recoverable on next startup.
+    } finally {
+      if (activeAnalysisAbort === controller) activeAnalysisAbort = undefined;
     }
   }
 
@@ -381,7 +455,23 @@ function createDefaultDependencies(): WorkerDependencies {
     pool,
     createGitHubClient: (signal) => createGitHubClient({ signal }),
     claim: (client) => claimNextQueuedIndexingJob({ client }),
-    recover: (session) => recoverInterruptedRunningJobs(session),
+    async recover(session) {
+      const indexing = await recoverInterruptedRunningJobs(session);
+      if (indexing.kind !== "recovered") return indexing;
+      // The analysis subsystem must not prevent repository indexing from starting.
+      // A failed analysis recovery is retried on a later process start; ownership is
+      // still verified by the helper before any mutation.
+      const analysis = await recoverInterruptedAnalysisRuns(session);
+      if (analysis.kind === "worker_lock_lost") return { kind: "worker_lock_not_held" };
+      return {
+        kind: "recovered",
+        jobsFailed: indexing.jobsFailed + (analysis.kind === "recovered" ? analysis.failed : 0),
+      };
+    },
+    claimAnalysis: (session) => claimNextQueuedAnalysisRun({ workerSession: session }),
+    reconcileAnalysis: (session) => reconcileSuccessfulSnapshots({ workerSession: session }),
+    processAnalysis: (run, session, signal, analysisDeadline) =>
+      processClaimedAnalysisRun(run, session, signal, undefined, analysisDeadline),
     setFileTotal: (jobId, total, client) => setIndexingJobFileTotal(jobId, total, { client }),
     persistBatch: (jobId, files, processedCount, client) =>
       persistIndexingFileBatch(jobId, files, processedCount, { client }),
