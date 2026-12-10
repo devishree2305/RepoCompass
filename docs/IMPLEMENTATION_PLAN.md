@@ -86,7 +86,7 @@ Use four weekly checkpoints: foundation and ingestion; analysis and persistence;
 
 ## Continuous integration foundation — implemented
 
-The early automation foundation is `.github/workflows/ci.yml`: pushes and pull requests for `main`, plus manual dispatch, run lint, typecheck, default tests, and production build on the `.nvmrc` Node version. An isolated PostgreSQL 17 service job creates the dedicated test role/database, applies numbered migrations in order, and runs the opt-in serialized integration suite. The workflow is SHA-pinned, read-only, bounded, and does not deploy. Remote execution still needs confirmation after this workflow is pushed and run in GitHub Actions; deployment, release automation, scheduled tasks, reusable skills, and Codex PR review remain planned.
+The early automation foundation is `.github/workflows/ci.yml`: pushes and pull requests for `main`, plus manual dispatch, run lint, typecheck, default tests, and production build on the `.nvmrc` Node version. An isolated PostgreSQL 17 service job creates the dedicated test role/database, applies numbered migrations in order, and runs the opt-in serialized integration suite. The workflow is SHA-pinned, read-only, bounded, and does not deploy. The first hosted run, `48612217551`, succeeded for both jobs; deployment, release automation, scheduled tasks, reusable skills, and Codex PR review remain planned.
 
 ## Acceptance checklist
 
