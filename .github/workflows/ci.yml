@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, typecheck, unit tests, and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
+
+  postgres-integration:
+    name: PostgreSQL integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      REPOCOMPASS_TEST_DATABASE_URL: postgresql://repocompass_test_user:ci-only-repocompass-test-password@127.0.0.1:5432/repocompass_test
+
+    services:
+      postgres:
+        image: postgres:17.12-bookworm
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-repocompass-admin-password
+          POSTGRES_DB: repocompass_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username=postgres --dbname=repocompass_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 10s
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Create restricted integration role
+        env:
+          PGPASSWORD: ci-only-repocompass-admin-password
+        run: |
+          psql --no-psqlrc --set=ON_ERROR_STOP=1 \
+            --host=127.0.0.1 --port=5432 --username=postgres --dbname=postgres \
+            --command="CREATE ROLE repocompass_test_user LOGIN PASSWORD 'ci-only-repocompass-test-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT"
+          psql --no-psqlrc --set=ON_ERROR_STOP=1 \
+            --host=127.0.0.1 --port=5432 --username=postgres --dbname=repocompass_test \
+            --command="GRANT CONNECT ON DATABASE repocompass_test TO repocompass_test_user; GRANT USAGE, CREATE ON SCHEMA public TO repocompass_test_user"
+
+      - name: Apply numbered migrations in order
+        env:
+          PGPASSWORD: ci-only-repocompass-test-password
+        run: |
+          for migration in db/migrations/[0-9][0-9][0-9][0-9]_*.sql; do
+            echo "Applying ${migration}"
+            psql --no-psqlrc --set=ON_ERROR_STOP=1 --single-transaction \
+              --host=127.0.0.1 --port=5432 --username=repocompass_test_user \
+              --dbname=repocompass_test --file="${migration}"
+          done
+
+      - name: Run PostgreSQL integration tests
+        run: npm run test:integration

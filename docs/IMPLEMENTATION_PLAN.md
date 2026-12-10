@@ -84,6 +84,10 @@ M6.1 measured TypeScript 5.9.3 on Windows x64 / Node 22.17.0. Limits and timings
 
 Use four weekly checkpoints: foundation and ingestion; analysis and persistence; exploration, search, and explanations; then hardening and deployment. Reassess scope at each checkpoint. Preserve the MVP priorities and defer work that would require new infrastructure or expand beyond repository understanding.
 
+## Continuous integration foundation — implemented
+
+The early automation foundation is `.github/workflows/ci.yml`: pushes and pull requests for `main`, plus manual dispatch, run lint, typecheck, default tests, and production build on the `.nvmrc` Node version. An isolated PostgreSQL 17 service job creates the dedicated test role/database, applies numbered migrations in order, and runs the opt-in serialized integration suite. The workflow is SHA-pinned, read-only, bounded, and does not deploy. Remote execution still needs confirmation after this workflow is pushed and run in GitHub Actions; deployment, release automation, scheduled tasks, reusable skills, and Codex PR review remain planned.
+
 ## Acceptance checklist
 
 - A developer can submit a public GitHub repository and see indexing progress and errors.

@@ -1,5 +1,7 @@
 # RepoCompass
 
+[![CI](https://github.com/devishree2305/RepoCompass/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/devishree2305/RepoCompass/actions/workflows/ci.yml)
+
 RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring a successful snapshot with a read-only source viewer. The backend provides GitHub ingestion, a bounded in-process worker, and snapshot-pinned repository/file read APIs. Milestones 6.1–6.3 provide bounded TypeScript Compiler API analysis, snapshot-manifest dependency resolution, and versioned PostgreSQL persistence. M6.4 integrates that analysis into the persistent indexing worker. Analysis read APIs and UI, search, and AI explanations are not implemented yet.
 
 ## Requirements
@@ -89,6 +91,17 @@ The existing indexing worker now reconciles successful snapshots into idempotent
 M6.4 uses provisional whole-run limits of 250 JavaScript/TypeScript files, 10 MiB aggregate selected source, a 60-second deadline, 256 KiB per file, 5 million AST nodes, 20,000 symbols, 10,000 references, and an 8 MiB serialized-result budget. Each analysis persistence batch is capped at 10 files and also obeys the stricter database row/byte bounds. Source and manifest caps are explicit: all snapshot source paths are accounted for in coverage with skip reasons; files are not silently omitted. These limits require production/load measurement and are not latency guarantees.
 
 The user reports migration 0002 applied to the dedicated PostgreSQL 19 `repocompass_test` database and later to the development database `repocompass` on 2026-12-10; all seven tables were verified in the development database. The corrected M6.4 integration suite passed 20/20 in the user's run; the user also reports a successful production-server analysis smoke against `expressjs/morgan`. Codex did not connect to PostgreSQL or perform that smoke test. See the Evidence Pack for exact attribution, the earlier 19/20 failure and correction, and smoke-test details. Package-aware root-directory `require("..")` resolution remains unsupported and is reported as incomplete coverage.
+
+## Continuous integration
+
+GitHub Actions runs on pushes to `main`, pull requests targeting `main`, and manual `workflow_dispatch` runs. The workflow uses Node.js 22.12.0 from `.nvmrc`, `npm ci`, and two isolated Ubuntu jobs:
+
+- Quality: `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`.
+- PostgreSQL integration: a disposable PostgreSQL 17 service, a database-local restricted test role, numbered migrations applied in filename order, and `npm run test:integration` against only `repocompass_test`. Integration files remain serialized; concurrency within each test is retained.
+
+Actions are pinned to reviewed full commit SHAs. The workflow has read-only repository permissions, job timeouts, and cancellation for superseded runs. It does not deploy, use repository secrets, connect to development/production databases, or execute indexed repository code. CI uses PostgreSQL 17 to exercise the supported SQL features; the user's PostgreSQL 19 setup is separate. Hosted Linux CI does not replace the outstanding Linux production-runtime compatibility review.
+
+To reproduce the quality job locally, use Node.js 22.12.0 and run the commands below. To reproduce the integration job, follow the dedicated-database safeguards and migration setup in [`db/migrations/README.md`](db/migrations/README.md); never point it at a development database. For failures, open the repository's **Actions** tab, select the workflow run, and inspect the failed job and step logs. CI does not currently publish artifacts or perform deployment.
 
 ## Checks
 
