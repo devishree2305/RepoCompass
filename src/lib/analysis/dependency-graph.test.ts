@@ -63,6 +63,8 @@ describe("dependency graph construction", () => {
     expect(graph.resolutions.map(({ status }) => status).sort()).toEqual([
       "ambiguous", "external", "external", "local", "unresolved", "unsupported",
     ]);
+    expect(graph.resolutions.filter(({ status }) => status === "external").map(({ externalKind }) => externalKind).sort())
+      .toEqual(["bare_package", "node_builtin"]);
     expect(graph.coverage).toMatchObject({ complete: false, incompleteReasons: [
       "ambiguous_reference", "bare_specifier_context_unavailable", "unresolved_reference", "unsupported_reference",
     ] });

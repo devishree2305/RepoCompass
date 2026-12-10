@@ -1,0 +1,318 @@
+import { randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import { getPool } from "../db/pool";
+import { isSafeRelativePosixPath } from "../indexing/file-selection";
+import type { DependencyGraph, GraphResolution } from "./dependency-graph";
+import type { ModuleBinding, ParseSummary, ParserDiagnostic, SourceRange, SyntacticModuleReference, SyntacticSymbol } from "./types";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$/;
+const SAFE_REASON = /^[a-z][a-z0-9_]{0,63}$/;
+const FAILURE_CODES = new Set(["analysis_interrupted", "analysis_timeout", "analysis_persistence_failed", "analysis_unavailable", "unknown_error"]);
+const FILE_FAILURE_CODES = new Set([...FAILURE_CODES, "invalid_source", "parser_timeout", "parser_unavailable", "parser_queue_full", "parser_failure"]);
+export const ANALYSIS_PERSISTENCE_LIMITS = Object.freeze({ maxFilesPerRun: 1_000, maxFilesPerBatch: 100, maxRowsPerBatch: 10_000, maxBulkInsertRowsPerTable: 3_000, maxBatchBytes: 4 * 1024 * 1024, maxDiagnosticsPerFile: 100, maxCoverageReasons: 100 });
+
+export interface AnalysisRunInput { repositoryId: string; snapshotId: string; pipelineVersion: string; parserVersion: string; filesTotal: number }
+export interface AnalysisRun { id: string; repositoryId: string; snapshotId: string; pipelineVersion: string; parserVersion: string; status: "queued" | "running" | "succeeded" | "partial" | "failed"; attemptCount: number; filesTotal: number; filesProcessed: number; filesAnalyzed: number; filesSkipped: number; symbolsTotal: number; referencesTotal: number; coverageComplete: boolean; coverageReasons: string[]; coverageReport: DependencyGraph["coverage"] | null; failureCode: string | null }
+export type AnalysisPersistenceResult<T> = { kind: "ok"; value: T } | { kind: "not_found" | "snapshot_unavailable" | "snapshot_target_conflict" | "identity_conflict" | "invalid_transition" | "progress_conflict" | "invalid_input" | "database_failure" };
+export type CreateAnalysisRunResult = AnalysisPersistenceResult<{ run: AnalysisRun; created: boolean }>;
+
+export interface AnalysisReferenceInput {
+  reference: SyntacticModuleReference;
+  resolution: Pick<GraphResolution, "kind" | "status" | "reason" | "targetPath" | "specifier" | "specifierTruncated" | "range"> & { externalKind?: "node_builtin" | "bare_package" };
+  targetFileId?: string;
+}
+export type AnalysisFileInput =
+  | { fileId: string; outcome: "parsed" | "partial"; analysis: ParseSummary; references: readonly AnalysisReferenceInput[] }
+  | { fileId: string; outcome: "unsupported" | "skipped" | "failed"; reason: string; analysis?: never; references?: never };
+export type AnalysisCoverage = DependencyGraph["coverage"];
+export interface AnalysisBatchResult { filesProcessed: number; filesAnalyzed: number; filesSkipped: number; symbolsInserted: number; referencesInserted: number }
+
+type RunRow = AnalysisRun;
+type TxResult<T> = { ok: true; value: T } | { ok: false };
+
+export async function createAnalysisRun(input: AnalysisRunInput, options: { pool?: Pick<Pool, "connect"> } = {}): Promise<CreateAnalysisRunResult> {
+  if (!validRunInput(input)) return { kind: "invalid_input" };
+  const result = await transact(options.pool, async (client) => {
+    const snapshot = await client.query<{ status: string }>(
+      "SELECT status FROM indexing_jobs WHERE id = $1 AND repository_id = $2 FOR SHARE",
+      [input.snapshotId, input.repositoryId],
+    );
+    if (snapshot.rows[0]?.status !== "succeeded") return { kind: "snapshot_unavailable" } as const;
+    const inserted = await client.query<RunRow>(
+      `INSERT INTO analysis_runs (id, repository_id, snapshot_id, pipeline_version, parser_version, files_total)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (snapshot_id, pipeline_version, parser_version) DO NOTHING
+       RETURNING ${RUN_PROJECTION}`,
+      [randomUUID(), input.repositoryId, input.snapshotId, input.pipelineVersion, input.parserVersion, input.filesTotal],
+    );
+    let row = inserted.rows[0];
+    if (!row) {
+      const existing = await client.query<RunRow>(
+        `SELECT ${RUN_PROJECTION} FROM analysis_runs
+         WHERE snapshot_id = $1 AND pipeline_version = $2 AND parser_version = $3 FOR UPDATE`,
+        [input.snapshotId, input.pipelineVersion, input.parserVersion],
+      );
+      row = existing.rows[0];
+    }
+    if (!row) throw new Error("Analysis run identity lookup failed.");
+    if (row.repositoryId !== input.repositoryId || row.filesTotal !== input.filesTotal) return { kind: "identity_conflict" } as const;
+    return { run: row, created: inserted.rows.length === 1 } as const;
+  });
+  if (!result.ok) return { kind: "database_failure" };
+  return result.value.kind === "snapshot_unavailable" || result.value.kind === "identity_conflict"
+    ? result.value : { kind: "ok", value: result.value };
+}
+
+export async function startAnalysisRun(runId: string, options: { pool?: Pick<Pool, "connect"> } = {}): Promise<AnalysisPersistenceResult<AnalysisRun>> {
+  if (!isUuid(runId)) return { kind: "invalid_input" };
+  const result = await transact(options.pool, async (client) => {
+    const updated = await client.query<RunRow>(
+      `UPDATE analysis_runs SET status = 'running', started_at = now(), attempt_count = attempt_count + 1
+       WHERE id = $1 AND status = 'queued' AND attempt_count < 10 RETURNING ${RUN_PROJECTION}`,
+      [runId],
+    );
+    return updated.rows[0] ? { kind: "ok", value: updated.rows[0] } as const : await classifyRunFailure(client, runId);
+  });
+  return result.ok ? result.value : { kind: "database_failure" };
+}
+
+/** Persist each bounded batch atomically; inserted results and counters cannot diverge. */
+export async function persistAnalysisBatch(
+  runId: string,
+  files: readonly AnalysisFileInput[],
+  options: { pool?: Pick<Pool, "connect"> } = {},
+): Promise<AnalysisPersistenceResult<AnalysisBatchResult>> {
+  if (!isUuid(runId) || !validBatch(files)) return { kind: "invalid_input" };
+  const result = await transact(options.pool, async (client) => {
+    const state = await client.query<{ status: string; snapshotId: string; filesTotal: number; filesProcessed: number }>(
+      `SELECT status, snapshot_id AS "snapshotId", files_total AS "filesTotal", files_processed AS "filesProcessed"
+       FROM analysis_runs WHERE id = $1 FOR UPDATE`, [runId],
+    );
+    const run = state.rows[0];
+    if (!run) return { kind: "not_found" } as const;
+    if (run.status !== "running") return { kind: "invalid_transition" } as const;
+    if (run.filesProcessed + files.length > run.filesTotal) return { kind: "progress_conflict" } as const;
+
+    const internalTargets = files.flatMap((file) => file.outcome === "parsed" || file.outcome === "partial"
+      ? file.references.filter(({ resolution }) => resolution.status === "internal").map(({ resolution, targetFileId }) => ({ id: targetFileId!, path: resolution.targetPath! }))
+      : []);
+    if (internalTargets.length > 0) {
+      const targets = await client.query<{ id: string; path: string }>(
+        `SELECT target.id, target.path
+         FROM unnest($2::uuid[], $3::text[]) AS expected(id, path)
+         JOIN repository_files AS target ON target.id = expected.id AND target.path = expected.path
+         WHERE target.indexing_job_id = $1
+         FOR KEY SHARE OF target`,
+        [run.snapshotId, internalTargets.map(({ id }) => id), internalTargets.map(({ path }) => path)],
+      );
+      if (targets.rows.length !== internalTargets.length) return { kind: "snapshot_target_conflict" } as const;
+    }
+
+    let filesAnalyzed = 0; let filesSkipped = 0; let symbolsInserted = 0; let referencesInserted = 0;
+    for (const file of files) {
+      const normalized = normalizeFile(file);
+      const fileResultId = randomUUID();
+      const symbolCount = normalized.analysis?.symbols.length ?? 0;
+      const referenceCount = normalized.references.length;
+      const p = normalized.analysis;
+      await client.query(
+        `INSERT INTO analysis_file_results (
+          id, run_id, snapshot_id, file_id, outcome, skip_reason, failure_code, parser_language, parser_script_kind, symbol_count, reference_count,
+          diagnostics, ast_nodes_visited, traversal_truncated, symbols_truncated, module_references_truncated,
+          bindings_truncated, bounded_values_truncated, diagnostics_truncated, result_truncated
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        [fileResultId, runId, run.snapshotId, file.fileId, normalized.outcome,
+          normalized.outcome === "skipped" || normalized.outcome === "unsupported" ? normalized.reason : null,
+          normalized.outcome === "failed" ? normalized.reason : null, p?.language ?? null, p?.scriptKind ?? null, symbolCount, referenceCount,
+          JSON.stringify(p?.diagnostics.slice(0, ANALYSIS_PERSISTENCE_LIMITS.maxDiagnosticsPerFile) ?? []),
+          p?.astNodesVisited ?? 0, p?.traversalTruncated ?? false, p?.symbolsTruncated ?? false,
+          p?.moduleReferencesTruncated ?? false, p?.bindingsTruncated ?? false, p?.boundedValuesTruncated ?? false,
+          p?.diagnosticsTruncated ?? false, p?.resultTruncated ?? false],
+      );
+      if (p) {
+        filesAnalyzed += 1;
+        if (p.symbols.length) {
+          const values: unknown[] = [];
+          const tuples = p.symbols.map((symbol, ordinal) => {
+            values.push(randomUUID(), runId, run.snapshotId, file.fileId, fileResultId, ordinal,
+              symbol.name, symbol.kind, symbol.enclosing?.name ?? null, symbol.enclosing?.kind ?? null,
+              JSON.stringify(symbol.export), ...rangeValues(symbol.range));
+            return placeholders(values.length - 17, 17);
+          });
+          await client.query(
+            `INSERT INTO analysis_symbols (id, run_id, snapshot_id, file_id, file_result_id, ordinal, name, kind,
+              parent_name, parent_kind, export_metadata, start_offset, end_offset, start_line, start_column, end_line, end_column)
+             VALUES ${tuples.join(",")}`, values,
+          );
+          symbolsInserted += p.symbols.length;
+        }
+        if (normalized.references.length) {
+          const values: unknown[] = [];
+          const tuples = normalized.references.map(({ reference, resolution, targetFileId }, ordinal) => {
+            const targetId = resolution.status === "internal" ? targetFileId : null;
+            values.push(randomUUID(), runId, run.snapshotId, file.fileId, fileResultId, targetId, ordinal,
+              reference.kind, reference.specifier, reference.specifierTruncated, resolution.status, resolution.reason ?? null,
+              resolution.status === "external" ? ("externalKind" in resolution ? resolution.externalKind ?? null : null) : null,
+              reference.typeOnly, JSON.stringify(reference.bindings), ...rangeValues(reference.range));
+            return placeholders(values.length - 21, 21);
+          });
+          await client.query(
+            `INSERT INTO analysis_references (id, run_id, snapshot_id, source_file_id, source_file_result_id,
+              target_file_id, ordinal, kind, specifier, specifier_truncated, resolution_status, resolution_reason,
+              external_kind, type_only, bindings, start_offset, end_offset, start_line, start_column, end_line, end_column)
+             VALUES ${tuples.join(",")}`, values,
+          );
+          referencesInserted += normalized.references.length;
+        }
+      } else {
+        filesSkipped += 1;
+      }
+    }
+    const progress = await client.query(
+      `UPDATE analysis_runs SET files_processed = files_processed + $2,
+         files_analyzed = files_analyzed + $3, files_skipped = files_skipped + $4,
+         symbols_total = symbols_total + $5, references_total = references_total + $6
+       WHERE id = $1 AND status = 'running' AND files_processed + $2 <= files_total`,
+      [runId, files.length, filesAnalyzed, filesSkipped, symbolsInserted, referencesInserted],
+    );
+    if (progress.rowCount !== 1) throw new AbortResult({ kind: "progress_conflict" });
+    return { kind: "ok", value: { filesProcessed: files.length, filesAnalyzed, filesSkipped, symbolsInserted, referencesInserted } } as const;
+  });
+  return result.ok ? result.value : { kind: "database_failure" };
+}
+
+export async function completeAnalysisRun(
+  runId: string,
+  coverage: AnalysisCoverage,
+  options: { pool?: Pick<Pool, "connect"> } = {},
+): Promise<AnalysisPersistenceResult<AnalysisRun>> {
+  if (!isUuid(runId) || !validCoverage(coverage)) return { kind: "invalid_input" };
+  const result = await transact(options.pool, async (client) => {
+    const locked = await client.query<{ status: string; filesTotal: number; filesProcessed: number; filesAnalyzed: number; filesSkipped: number; referencesTotal: number }>(
+      "SELECT status, files_total AS \"filesTotal\", files_processed AS \"filesProcessed\", files_analyzed AS \"filesAnalyzed\", files_skipped AS \"filesSkipped\", references_total AS \"referencesTotal\" FROM analysis_runs WHERE id = $1 FOR UPDATE", [runId],
+    );
+    const run = locked.rows[0];
+    if (!run) return { kind: "not_found" } as const;
+    if (run.status !== "running") return { kind: "invalid_transition" } as const;
+    if (run.filesProcessed !== run.filesTotal || coverage.totalFiles !== run.filesTotal
+      || coverage.analyzedFiles !== run.filesAnalyzed || coverage.skippedFileCount !== run.filesSkipped
+      || coverage.processedReferenceCount !== run.referencesTotal) return { kind: "progress_conflict" } as const;
+    const status = coverage.complete ? "succeeded" : "partial";
+    const updated = await client.query<RunRow>(
+      `UPDATE analysis_runs SET status = $2, finished_at = now(), coverage_complete = $3, coverage_reasons = $4::jsonb, coverage_report = $5::jsonb
+       WHERE id = $1 AND status = 'running' AND files_processed = files_total RETURNING ${RUN_PROJECTION}`,
+      [runId, status, coverage.complete, JSON.stringify(coverage.incompleteReasons), JSON.stringify(coverage)],
+    );
+    const row = updated.rows[0];
+    if (!row) throw new AbortResult({ kind: "progress_conflict" });
+    return { kind: "ok", value: row } as const;
+  });
+  return result.ok ? result.value : { kind: "database_failure" };
+}
+
+export async function failAnalysisRun(runId: string, failureCode: unknown, options: { pool?: Pick<Pool, "connect"> } = {}): Promise<AnalysisPersistenceResult<null>> {
+  if (!isUuid(runId)) return { kind: "invalid_input" };
+  const code = typeof failureCode === "string" && FAILURE_CODES.has(failureCode) ? failureCode : "unknown_error";
+  const result = await transact(options.pool, async (client) => {
+    const updated = await client.query("UPDATE analysis_runs SET status = 'failed', finished_at = now(), failure_code = $2 WHERE id = $1 AND status = 'running'", [runId, code]);
+    return updated.rowCount === 1 ? { kind: "ok", value: null } as const : await classifyRunFailure(client, runId);
+  });
+  return result.ok ? result.value : { kind: "database_failure" };
+}
+
+export async function getPublishedAnalysisRun(
+  snapshotId: string, pipelineVersion: string, parserVersion: string,
+  options: { pool?: Pick<Pool, "query"> } = {},
+): Promise<AnalysisPersistenceResult<AnalysisRun | null>> {
+  if (!isUuid(snapshotId) || !VERSION.test(pipelineVersion) || !VERSION.test(parserVersion)) return { kind: "invalid_input" };
+  try {
+    const result = await (options.pool ?? getPool()).query<RunRow>(
+      `SELECT ${RUN_PROJECTION} FROM analysis_runs WHERE snapshot_id = $1 AND pipeline_version = $2 AND parser_version = $3
+       AND status IN ('succeeded', 'partial')`, [snapshotId, pipelineVersion, parserVersion],
+    );
+    return { kind: "ok", value: result.rows[0] ?? null };
+  } catch { return { kind: "database_failure" }; }
+}
+
+function validRunInput(x: AnalysisRunInput): boolean { return !!x && isUuid(x.repositoryId) && isUuid(x.snapshotId) && typeof x.pipelineVersion === "string" && VERSION.test(x.pipelineVersion) && typeof x.parserVersion === "string" && VERSION.test(x.parserVersion) && safeInt(x.filesTotal) && x.filesTotal <= ANALYSIS_PERSISTENCE_LIMITS.maxFilesPerRun; }
+function validCoverage(x: AnalysisCoverage): boolean {
+  try {
+    return !!x && typeof x.complete === "boolean" && safeInt(x.totalFiles) && safeInt(x.analyzedFiles)
+      && safeInt(x.skippedFileCount) && x.totalFiles === x.analyzedFiles + x.skippedFileCount
+      && Array.isArray(x.skippedFiles) && x.skippedFiles.length <= 200
+      && x.skippedFiles.every((f) => !!f && typeof f.path === "string" && f.path.length <= 1_024 && typeof f.reason === "string" && SAFE_REASON.test(f.reason))
+      && typeof x.skippedPathSamplesTruncated === "boolean" && safeInt(x.processedReferenceCount) && safeInt(x.skippedReferenceCount)
+      && Array.isArray(x.incompleteReasons) && x.incompleteReasons.length <= ANALYSIS_PERSISTENCE_LIMITS.maxCoverageReasons
+      && x.incompleteReasons.every((r) => typeof r === "string" && SAFE_REASON.test(r))
+      && new Set(x.incompleteReasons).size === x.incompleteReasons.length
+      && (x.complete === (x.incompleteReasons.length === 0 && x.skippedFileCount === 0 && x.skippedReferenceCount === 0))
+      && Buffer.byteLength(JSON.stringify(x), "utf8") <= 256 * 1024;
+  } catch { return false; }
+}
+function validBatch(files: readonly AnalysisFileInput[]): boolean {
+  try {
+    if (!Array.isArray(files) || files.length === 0 || files.length > ANALYSIS_PERSISTENCE_LIMITS.maxFilesPerBatch) return false;
+    const ids = new Set<string>(); let rows = files.length; let symbolRows = 0; let referenceRows = 0;
+    for (const f of files) {
+      if (!f || !isUuid(f.fileId) || ids.has(f.fileId)) return false;
+      ids.add(f.fileId);
+      if (f.outcome === "parsed" || f.outcome === "partial") {
+        if (!validParseSummary(f.analysis) || !Array.isArray(f.references)) return false;
+        if ((f.outcome === "partial") !== hasPartialParse(f.analysis)) return false;
+        if (f.references.length !== f.analysis.moduleReferences.length || !f.references.every(validReferenceInput)) return false;
+        if (f.references.some((value: AnalysisReferenceInput, index: number) => !sameReference(value.reference, f.analysis.moduleReferences[index]))) return false;
+        rows += f.analysis.symbols.length + f.references.length;
+        symbolRows += f.analysis.symbols.length;
+        referenceRows += f.references.length;
+      } else if (["unsupported", "skipped", "failed"].includes(f.outcome)) {
+        if (f.outcome === "failed" ? (typeof f.reason !== "string" || !FILE_FAILURE_CODES.has(f.reason)) : (typeof f.reason !== "string" || !SAFE_REASON.test(f.reason))) return false;
+      } else return false;
+    }
+    return rows <= ANALYSIS_PERSISTENCE_LIMITS.maxRowsPerBatch
+      && symbolRows <= ANALYSIS_PERSISTENCE_LIMITS.maxBulkInsertRowsPerTable
+      && referenceRows <= ANALYSIS_PERSISTENCE_LIMITS.maxBulkInsertRowsPerTable
+      && Buffer.byteLength(JSON.stringify(files), "utf8") <= ANALYSIS_PERSISTENCE_LIMITS.maxBatchBytes;
+  } catch { return false; }
+}
+function validParseSummary(p: ParseSummary): boolean {
+  return !!p && ["javascript", "typescript"].includes(p.language) && ["js", "jsx", "ts", "tsx"].includes(p.scriptKind)
+    && ((p.language === "javascript" && (p.scriptKind === "js" || p.scriptKind === "jsx")) || (p.language === "typescript" && (p.scriptKind === "ts" || p.scriptKind === "tsx")))
+    && Array.isArray(p.symbols) && p.symbols.every(validSymbol) && Array.isArray(p.moduleReferences) && p.moduleReferences.every(validModuleReference) && Array.isArray(p.diagnostics)
+    && p.diagnostics.length <= ANALYSIS_PERSISTENCE_LIMITS.maxDiagnosticsPerFile && p.diagnostics.every(validDiagnostic)
+    && safeInt(p.astNodesVisited) && [p.traversalTruncated,p.symbolsTruncated,p.moduleReferencesTruncated,p.bindingsTruncated,p.boundedValuesTruncated,p.diagnosticsTruncated,p.resultTruncated].every((v) => typeof v === "boolean");
+}
+function hasPartialParse(p: ParseSummary): boolean { return p.diagnostics.length > 0 || p.traversalTruncated || p.symbolsTruncated || p.moduleReferencesTruncated || p.bindingsTruncated || p.boundedValuesTruncated || p.diagnosticsTruncated || p.resultTruncated; }
+function validSymbol(s: SyntacticSymbol): boolean { return !!s && typeof s.name === "string" && s.name.length <= 512 && ["function","class","method","constructor","interface","type","enum","variable"].includes(s.kind) && validRange(s.range) && !!s.export && typeof s.export.declarationModifier === "boolean" && typeof s.export.default === "boolean" && Array.isArray(s.export.exportedNames) && s.export.exportedNames.length <= 100 && s.export.exportedNames.every((x) => typeof x === "string" && x.length <= 512) && (!s.enclosing || (typeof s.enclosing.name === "string" && s.enclosing.name.length <= 512 && ["function","class","method","constructor","interface","type","enum","variable"].includes(s.enclosing.kind))); }
+function validDiagnostic(d: ParserDiagnostic): boolean { return !!d && Number.isInteger(d.code) && (d.start === null || safeInt(d.start)) && (d.length === null || safeInt(d.length)); }
+function validReferenceInput(r: AnalysisReferenceInput): boolean { return !!r && !!r.reference && !!r.resolution && validRange(r.reference.range) && validRange(r.resolution.range) && sameRange(r.reference.range, r.resolution.range) && r.reference.kind === r.resolution.kind && r.reference.specifier === r.resolution.specifier && r.reference.specifierTruncated === r.resolution.specifierTruncated && (r.targetFileId === undefined || isUuid(r.targetFileId)) && (r.resolution.status !== "internal" || (isUuid(r.targetFileId) && typeof r.resolution.targetPath === "string" && isSafeRelativePosixPath(r.resolution.targetPath))) && (r.resolution.status === "internal" || r.targetFileId === undefined) && (r.resolution.reason === undefined || SAFE_REASON.test(r.resolution.reason)) && typeof r.reference.typeOnly === "boolean" && Array.isArray(r.reference.bindings) && r.reference.bindings.every(validBinding) && (r.resolution.status !== "external" || ["node_builtin", "bare_package"].includes(r.resolution.externalKind ?? "")); }
+function validModuleReference(r: SyntacticModuleReference): boolean { return !!r && ["import","re-export","local-export","local-alias","export-all","dynamic-import","computed-import","require","nonliteral-require","import-equals","import-type"].includes(r.kind) && (r.specifier === null || (typeof r.specifier === "string" && r.specifier.length <= 512)) && typeof r.specifierTruncated === "boolean" && typeof r.typeOnly === "boolean" && Array.isArray(r.bindings) && r.bindings.every(validBinding) && validRange(r.range); }
+function sameReference(a: SyntacticModuleReference, b: SyntacticModuleReference): boolean {
+  return a.kind === b.kind && a.specifier === b.specifier && a.specifierTruncated === b.specifierTruncated
+    && a.typeOnly === b.typeOnly && JSON.stringify(a.bindings) === JSON.stringify(b.bindings)
+    && a.range.start.offset === b.range.start.offset && a.range.start.line === b.range.start.line
+    && a.range.start.column === b.range.start.column && a.range.end.offset === b.range.end.offset
+    && a.range.end.line === b.range.end.line && a.range.end.column === b.range.end.column;
+}
+function validBinding(b: ModuleBinding): boolean { return !!b && ["default","named","namespace","side-effect","all"].includes(b.kind) && (b.typeOnly === undefined || typeof b.typeOnly === "boolean") && [b.imported,b.local,b.exported].every((v) => v === undefined || (typeof v === "string" && v.length <= 512)); }
+function validRange(r: SourceRange): boolean { return !!r && validPosition(r.start) && validPosition(r.end) && r.end.offset >= r.start.offset && (r.end.line > r.start.line || (r.end.line === r.start.line && r.end.column >= r.start.column)); }
+function sameRange(a: SourceRange, b: SourceRange): boolean { return a.start.offset === b.start.offset && a.start.line === b.start.line && a.start.column === b.start.column && a.end.offset === b.end.offset && a.end.line === b.end.line && a.end.column === b.end.column; }
+function validPosition(p: SourceRange["start"]): boolean { return !!p && safeInt(p.offset) && Number.isInteger(p.line) && p.line >= 1 && Number.isInteger(p.column) && p.column >= 1; }
+function normalizeFile(file: AnalysisFileInput): { outcome: string; reason?: string; analysis?: ParseSummary; references: readonly AnalysisReferenceInput[] } {
+  if (file.outcome === "parsed" || file.outcome === "partial") return { outcome: file.outcome, analysis: file.analysis, references: file.references };
+  return { outcome: file.outcome, reason: "reason" in file ? file.reason : undefined, references: [] };
+}
+function rangeValues(r: SourceRange): number[] { return [r.start.offset, r.end.offset, r.start.line, r.start.column, r.end.line, r.end.column]; }
+function placeholders(offset: number, count: number): string { return `(${Array.from({ length: count }, (_, i) => `$${offset + i + 1}`).join(",")})`; }
+function isUuid(v: unknown): v is string { return typeof v === "string" && UUID.test(v); }
+function safeInt(v: unknown): v is number { return Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= 2_147_483_647; }
+
+const RUN_PROJECTION = `id, repository_id AS "repositoryId", snapshot_id AS "snapshotId", pipeline_version AS "pipelineVersion", parser_version AS "parserVersion", status, attempt_count AS "attemptCount", files_total AS "filesTotal", files_processed AS "filesProcessed", files_analyzed AS "filesAnalyzed", files_skipped AS "filesSkipped", symbols_total AS "symbolsTotal", references_total AS "referencesTotal", coverage_complete AS "coverageComplete", coverage_reasons AS "coverageReasons", coverage_report AS "coverageReport", failure_code AS "failureCode"`;
+class AbortResult extends Error { constructor(readonly value: AnalysisPersistenceResult<never>) { super("Analysis transaction rejected."); } }
+async function classifyRunFailure(client: Pick<PoolClient, "query">, runId: string) { const found = await client.query<{ status: string }>("SELECT status FROM analysis_runs WHERE id = $1", [runId]); return found.rows[0] ? { kind: "invalid_transition" } as const : { kind: "not_found" } as const; }
+async function transact<T>(pool: Pick<Pool, "connect"> | undefined, action: (client: PoolClient) => Promise<T>): Promise<TxResult<T>> {
+  let client: PoolClient | undefined; let started = false; let beginAttempted = false; let discard = false;
+  try { client = await (pool ?? getPool()).connect(); beginAttempted = true; await client.query("BEGIN"); started = true; const value = await action(client); await client.query("COMMIT"); started = false; return { ok: true, value }; }
+  catch (error) { if (client && beginAttempted && !started) discard = true; if (client && started) { try { await client.query("ROLLBACK"); } catch { discard = true; } } if (error instanceof AbortResult && !discard) return { ok: true, value: error.value as T }; return { ok: false }; }
+  finally { try { if (discard) client?.release(true); else client?.release(); } catch { /* Safe cleanup only. */ } }
+}

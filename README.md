@@ -47,7 +47,7 @@ Keep the real password in `.env.local`; do not put it in `.env.example` or anoth
 
 With PostgreSQL running and `.env.local` configured, start the app with `npm run dev` and open <http://localhost:3000/api/health/database>. It performs a read-only `SELECT 1` check and returns only a generic available/unavailable status. The existing `/api/health` endpoint remains an application liveness check and does not depend on PostgreSQL.
 
-The initial tables are defined in `db/migrations/0001_create_repository_index_tables.sql`. Apply the migration explicitly using the instructions in `db/migrations/README.md`; application startup does not run migrations. Future schema changes will also use numbered SQL files under `db/migrations/`.
+The repository/indexing tables are defined in `db/migrations/0001_create_repository_index_tables.sql`; M6.3 adds versioned analysis tables in `db/migrations/0002_create_analysis_tables.sql`. Apply each migration once, in order, using the protected `psql` instructions in `db/migrations/README.md`; application startup does not run migrations.
 
 ## Submit a repository
 
@@ -79,6 +79,14 @@ The M6.1–M6.2 analysis foundation uses the pinned TypeScript 5.9.3 Compiler AP
 Reproduce the bounded synthetic benchmark with `node scripts/benchmark-parser.cjs`. The recorded Windows x64 / Node 22.17.0 run measured 289 ms parser initialization, 378 ms worker startup plus first small parse, 0.647 ms warm small worker round trip, and an estimated 0.464 ms communication/scheduling overhead after subtracting the warm direct parse. Near-limit direct warm medians were 5.6–72.0 ms across malformed, deep, declaration-heavy, and ordinary cases (details in `docs/ARCHITECTURE.md`). The existing 256 KiB per-file ingestion cap is retained. Proposed analysis-run limits are provisional and require further production/load measurement; complete analysis must report skipped files and incomplete coverage rather than omit them silently. TypeScript is a runtime dependency for production parsing; no new package was added. The production-only clean install has not been verified because npm's offline cache did not contain registry metadata needed by attempted installs. Linux behavior is also unverified.
 
 The parser's source ranges use zero-based UTF-16 offsets and one-based UTF-16 columns/lines, with exclusive end offsets. References are syntactic, not proof of runtime dependencies. Existing language labels are present, but entry-point detection remains unimplemented.
+
+## Analysis persistence foundation
+
+M6.3 persists M6.2 analysis output using `analysis_runs`, `analysis_file_results`, `analysis_symbols`, and `analysis_references`. Runs are versioned by successful indexing snapshot, pipeline version, and parser version. Composite foreign keys keep file results, source references, and internal reference targets within that snapshot. Bounded transactions write file outcomes, parser language/script kind, exact source ranges, diagnostics, truncation flags, bindings, export metadata, and graph coverage details; dependency edges are derived from references. Complete coverage publishes as `succeeded`; incomplete but fully accounted-for coverage publishes as `partial` with reason codes. Publication checks reconcile processed file and reference counts against persisted counters. Failed/in-progress runs are excluded from the published-run query, and analysis failures do not change indexing state or the successful repository snapshot.
+
+This is a persistence foundation only: no analysis job scheduler, retry/recovery worker, indexing integration, HTTP route, or UI is implemented. Future execution limits remain provisional and callers must account for every intended file as analyzed or skipped. See `docs/ARCHITECTURE.md` and the M6.3 Evidence Pack entry for details.
+
+The user reports migration 0002 was applied to the dedicated PostgreSQL 19 `repocompass_test` database. The corrected-fixture suite passed 17/17 on 2026-12-10; a later run after the publication-counter guard passed analysis persistence 4/4 but exposed a shared-database pagination-test isolation failure (16/17 overall). After integration files were serialized, the user reported the test cases passed; exact totals were not supplied. This does not indicate that migration 0002 has been applied to the development database. Codex's database-free automated checks and user-run live results are recorded separately in the Evidence Pack.
 
 ## Checks
 

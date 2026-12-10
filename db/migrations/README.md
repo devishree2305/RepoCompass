@@ -4,15 +4,16 @@ This directory contains ordered, version-controlled SQL migrations for the RepoC
 
 ## Applying a migration
 
-Apply each migration once, in filename order, with PostgreSQL's `psql` client. Enable stop-on-error and single-transaction mode so an error aborts the migration and rolls back its DDL:
+Apply each migration once, in filename order, with PostgreSQL's `psql` client. Enable stop-on-error and single-transaction mode so an error aborts the migration and rolls back its DDL. Do not rerun an applied migration:
 
 ```powershell
-psql -v ON_ERROR_STOP=1 --single-transaction -f db/migrations/0001_create_repository_index_tables.sql
+psql -h localhost -p 5432 -U repocompass_test_user -d repocompass_test -W -v ON_ERROR_STOP=1 --single-transaction -f db/migrations/0001_create_repository_index_tables.sql
+psql -h localhost -p 5432 -U repocompass_test_user -d repocompass_test -W -v ON_ERROR_STOP=1 --single-transaction -f db/migrations/0002_create_analysis_tables.sql
 ```
 
 Configure the `psql` connection through a secure libpq service or password file, or use its interactive connection options and password prompt. Do not put a password or a credential-bearing `DATABASE_URL` in shell history, command output, or documentation. The application itself continues to read its connection string exclusively from `DATABASE_URL`.
 
-Migrations are intended to fail if their schema objects already exist; do not rerun an applied migration or use `IF NOT EXISTS` to hide schema drift. Add subsequent changes in new files such as `0002_add_import_edges.sql`. Record which migration has been applied in the deployment/change record until a migration ledger and runner are justified by multi-environment operations.
+The commands show the complete sequence for a fresh dedicated test database. If migration 0001 is already applied, apply only 0002 after review and approval. Migrations are intended to fail if their schema objects already exist; do not use `IF NOT EXISTS` to hide schema drift. Add subsequent changes in new numbered files. Record applied versions in the deployment/change record until a migration ledger and runner are justified by multi-environment operations.
 
 ## Initial schema
 
@@ -22,9 +23,11 @@ Extensions are normalized to lowercase and include the leading dot (for example,
 
 The schema stores bounded eligible text content and its SHA-256 hash when available. Ingestion remains responsible for repository/file size limits, path normalization, excluding binary/generated/vendored content, and deciding which content is safe to retain. No migration should be applied as part of a build or test command.
 
+`0002_create_analysis_tables.sql` adds versioned analysis runs, per-file outcomes, syntactic symbols, and module references. Composite unique constraints on existing job/file primary keys support foreign keys that bind each run and its file evidence to one indexing snapshot. It does not alter migration 0001. Only successful indexing snapshots may receive a run through the guarded persistence operation. `succeeded` means all expected files were accounted for and graph coverage is complete; `partial` means all expected files were accounted for but coverage has explicit gaps. Only these terminal states are published. Failed, queued, and running runs remain unpublished. Dependency graph edges are derived from references rather than stored redundantly.
+
 ## Opt-in PostgreSQL integration tests
 
-The default `npm test` suite is isolated and does not connect to PostgreSQL. The optional `npm run test:integration` suite exercises PostgreSQL locking, claims, lifecycle transactions, recovery, and successful-snapshot selection against a dedicated disposable database. It must never target the development database.
+The default `npm test` suite is isolated and does not connect to PostgreSQL. The optional `npm run test:integration` suite exercises PostgreSQL locking, claims, lifecycle transactions, recovery, successful-snapshot selection, and (after 0002) analysis persistence and snapshot constraints against a dedicated disposable database. It must never target the development database.
 
 Create a separate database named exactly `repocompass_test` and a test-only PostgreSQL role with permissions limited to that database. Configure the role's credentials using a protected PostgreSQL password file/service or a local environment variable; do not put real credentials in committed files or shell history. Apply the initial migration to this database only, using the secure `psql` connection procedure above. Do not use the application's development database for these tests.
 
@@ -35,6 +38,22 @@ $env:REPOCOMPASS_TEST_DATABASE_URL = 'postgresql://repocompass_test_user:<encode
 npm run test:integration
 ```
 
-The suite requires this explicit variable, accepts only the exact `repocompass_test` database name, refuses a target matching `DATABASE_URL` when that variable is present in the process environment, verifies `current_database()` before tests, and checks that all three migration tables exist. It does not load `.env.local` and never falls back to `DATABASE_URL`. It creates uniquely named fixture repositories and deletes only those fixture repository UUIDs after each test; the schema's cascades remove their fixture jobs and files. Treat this database as disposable and do not store unrelated data in it.
+The suite requires this explicit variable, accepts only the exact `repocompass_test` database name, refuses a target matching `DATABASE_URL` when that variable is present in the process environment, verifies `current_database()` before tests, and checks the tables required by each integration file. It does not load `.env.local` and never falls back to `DATABASE_URL`. Tests create uniquely named fixture repositories and delete only those fixture repository UUIDs after each test; cascades remove fixture jobs, files, and analysis data. Treat this database as disposable and do not store unrelated data in it.
 
 On 2026-12-06, the user reported that the dedicated `repocompass_test` database was created on PostgreSQL 19, this migration was applied there, and all six live integration tests passed in 1.12 seconds. Development database row counts were 0/0/0 before and after the run, and the test connection environment variable was cleared afterward. This is user-performed live validation; Codex did not execute the integration suite or connect to either database. The suite remains opt-in.
+
+### M6.3 analysis persistence integration tests
+
+After migration 0002 has been reviewed, approved, and applied only to `repocompass_test`, set the test URL for the current PowerShell process and run the opt-in suite. To avoid entering the password in shell history, prompt for it and URL-encode it in memory:
+
+```powershell
+$credential = Get-Credential -UserName 'repocompass_test_user' -Message 'Dedicated RepoCompass test database password'
+$encodedPassword = [Uri]::EscapeDataString($credential.GetNetworkCredential().Password)
+$env:REPOCOMPASS_TEST_DATABASE_URL = "postgresql://repocompass_test_user:$encodedPassword@localhost:5432/repocompass_test"
+npm run test:integration
+Remove-Item Env:REPOCOMPASS_TEST_DATABASE_URL
+$encodedPassword = $null
+$credential = $null
+```
+
+The M6.3 integration tests verify the database name and required analysis tables, then cover successful-snapshot gating, idempotent version identity, exact source-range and internal-reference persistence, incomplete-coverage publication, unsupported-file accounting, failed-run invisibility, preservation of a prior published version, and cross-snapshot target prechecks plus the composite foreign-key guard. On 2026-12-10, the user reported applying migration 0002 to the dedicated PostgreSQL 19 `repocompass_test` database and verifying ownership/presence of all seven tables. The first live suite run passed 16/17 tests in 1.47 seconds; the cross-snapshot fixture was incorrectly labeled `parsed` despite containing a parser diagnostic. It was corrected to `partial`, and the test independently checks the named composite foreign-key rejection. A corrected run passed all 17 tests in 1.76 seconds. After the reference-counter publication guard, a 20:54:36 run passed analysis persistence 4/4 and indexing lifecycle 12/13 (16/17 total); its pagination failure led to serializing integration files because both suites use pools against the shared test database while analysis fixtures are deleted after each test. The reported missing UUIDs have not been mapped to fixture ownership. The user subsequently reported the integration test cases passed with file-level parallelism disabled; exact totals, duration, and number of runs were not provided. The temporary `REPOCOMPASS_TEST_DATABASE_URL` was reported cleared after the earlier successful execution. This is user-performed live verification; Codex did not connect to PostgreSQL or run the integration suite. Mocked tests also cover transaction rollback and client disposal.

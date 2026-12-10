@@ -44,6 +44,7 @@ export interface GraphResolution {
   specifier: string | null;
   specifierTruncated: boolean;
   status: ModuleResolutionStatus;
+  externalKind?: "node_builtin" | "bare_package";
   range: SourceRange;
   targetPath?: string;
   candidateCount?: number;
@@ -179,6 +180,7 @@ export function buildDependencyGraph(
       specifier: reference.specifier,
       specifierTruncated: reference.specifierTruncated,
       status,
+      ...(resolution.externalKind ? { externalKind: resolution.externalKind } : {}),
       range: reference.range,
       ...(resolution.targetPath ? { targetPath: resolution.targetPath } : {}),
       ...(resolution.candidates ? { candidateCount: resolution.candidates.length } : {}),
