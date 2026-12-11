@@ -125,6 +125,9 @@ interface GitHubBlobResponse {
 export function createGitHubClient(options: GitHubClientOptions = {}) {
   const fetchImpl = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  // This module is used only from server-side repository submission and worker code.
+  // A non-public environment variable is never serialized into client bundles.
+  const token = process.env.GITHUB_TOKEN?.trim();
 
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
     throw new RangeError("GitHub request timeout must be a positive integer.");
@@ -135,6 +138,9 @@ export function createGitHubClient(options: GitHubClientOptions = {}) {
     notFoundCode: "repository_not_found" | "ref_not_found" | "blob_not_found",
     maxResponseBytes = MAX_API_RESPONSE_BYTES,
   ): Promise<T> {
+    if (new URL(url).origin !== GITHUB_API_ORIGIN) {
+      throw new GitHubApiError("invalid_response");
+    }
     assertResponseLimit(maxResponseBytes);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -145,13 +151,15 @@ export function createGitHubClient(options: GitHubClientOptions = {}) {
     try {
       let response: Response;
       try {
+        const headers: Record<string, string> = {
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": GITHUB_API_VERSION,
+          "User-Agent": "RepoCompass",
+        };
+        if (token) headers.Authorization = `Bearer ${token}`;
         response = await fetchImpl(url, {
           method: "GET",
-          headers: {
-            Accept: "application/vnd.github+json",
-            "X-GitHub-Api-Version": GITHUB_API_VERSION,
-            "User-Agent": "RepoCompass",
-          },
+          headers,
           redirect: "manual",
           signal: requestSignal,
         });
