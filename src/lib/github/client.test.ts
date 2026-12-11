@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGitHubClient, GitHubApiError } from "./client";
 import { parseRepositoryUrl } from "./repository-url";
 
@@ -41,6 +41,95 @@ function blobPayload(
 }
 
 describe("GitHub REST client", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("sends an optional server token only as a bearer header to the fixed API host", async () => {
+    const testToken = "fixture-token-not-a-credential";
+    vi.stubEnv("GITHUB_TOKEN", testToken);
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(repositoryPayload()))
+      .mockResolvedValueOnce(jsonResponse({ sha: commitSha, commit: { tree: { sha: treeSha } } }))
+      .mockResolvedValueOnce(jsonResponse({ sha: treeSha, truncated: false, tree: [] }))
+      .mockResolvedValueOnce(jsonResponse(blobPayload(Buffer.from("ok"))));
+    const client = createGitHubClient({ fetch: fetchMock });
+
+    await client.getRepository(repository);
+    await client.resolveCommit(repository, "main", "main");
+    await client.getRecursiveTree(repository, { sha: commitSha, treeSha });
+    await client.getBlob(repository, "c".repeat(40), { maxBytes: 2 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    for (const [url, init] of fetchMock.mock.calls) {
+      const headers = init?.headers as Record<string, string>;
+      expect(new URL(String(url)).origin).toBe("https://api.github.com");
+      expect(headers.Authorization).toBe(`Bearer ${testToken}`);
+      expect(Object.entries(headers).filter(([, value]) => value.includes(testToken)).map(([key]) => key)).toEqual(["Authorization"]);
+    }
+  });
+
+  it("keeps public requests unauthenticated when GITHUB_TOKEN is missing", async () => {
+    vi.stubEnv("GITHUB_TOKEN", "");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(repositoryPayload()));
+    const client = createGitHubClient({ fetch: fetchMock });
+
+    await client.getRepository(repository);
+
+    expect(fetchMock.mock.calls[0][1]?.headers).not.toHaveProperty("Authorization");
+  });
+
+  it("does not follow a redirect or leak the configured token to its location", async () => {
+    const testToken = "redirect-fixture-token-not-real";
+    vi.stubEnv("GITHUB_TOKEN", testToken);
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(null, { status: 302, headers: { Location: "https://attacker.invalid/collect" } }),
+    );
+    const client = createGitHubClient({ fetch: fetchMock });
+
+    await expect(client.getRepository(repository)).rejects.toMatchObject({ code: "redirect_rejected" });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.github.com/repos/facebook/react");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: "manual" });
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ Authorization: `Bearer ${testToken}` });
+  });
+
+  it("preserves sanitized rate-limit handling and never includes the token in errors", async () => {
+    const testToken = "rate-limit-fixture-token-not-real";
+    vi.stubEnv("GITHUB_TOKEN", testToken);
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(`upstream diagnostic ${testToken}`, {
+        status: 429,
+        headers: { "Retry-After": "7" },
+      }),
+    );
+    const client = createGitHubClient({ fetch: fetchMock });
+
+    let caught: unknown;
+    try {
+      await client.getRepository(repository);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toMatchObject({ code: "rate_limited", retryAfterSeconds: 7 });
+    expect(String(caught)).not.toContain(testToken);
+    expect(JSON.stringify(caught)).not.toContain(testToken);
+  });
+
+  it("sanitizes network errors that contain credential text", async () => {
+    const testToken = "network-fixture-token-not-real";
+    vi.stubEnv("GITHUB_TOKEN", testToken);
+    const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new Error(`request failed ${testToken}`));
+    const client = createGitHubClient({ fetch: fetchMock });
+
+    const error = await client.getRepository(repository).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({
+      code: "network_error",
+      message: "The GitHub request could not be completed.",
+    });
+    expect(String(error)).not.toContain(testToken);
+    expect(JSON.stringify(error)).not.toContain(testToken);
+  });
+
   it("retrieves and validates public repository metadata from the fixed API host", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(repositoryPayload()));
     const client = createGitHubClient({ fetch: fetchMock });

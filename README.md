@@ -45,6 +45,10 @@ Copy-Item .env.example .env.local
 notepad .env.local
 ```
 
+`GITHUB_TOKEN` is optional and server-side only. To use authenticated GitHub REST requests, replace its placeholder in `.env.local` with a least-privilege token that can read the public repositories you intend to index. Keep the token in `.env.local` or your deployment platform's secret store; never use a `NEXT_PUBLIC_` variable, commit the value, include it in logs, or send it from browser code. Remove the placeholder or leave the setting empty to retain unauthenticated public API access. The GitHub client sends a configured token only as a Bearer Authorization header to `https://api.github.com`; redirects remain rejected. Existing timeouts, response limits, rate-limit classification, and worker concurrency are unchanged.
+
+For deployment, configure `GITHUB_TOKEN` as a server runtime secret in the persistent Node.js host. Do not place it in build-time public variables or client configuration. Authenticated quota is associated with the configured token; operators remain responsible for token rotation and GitHub rate-limit responses.
+
 Keep the real password in `.env.local`; do not put it in `.env.example` or another committed file. `.env.local` is ignored by Git. If the password contains reserved URL characters, percent-encode them in the connection string.
 
 With PostgreSQL running and `.env.local` configured, start the app with `npm run dev` and open <http://localhost:3000/api/health/database>. It performs a read-only `SELECT 1` check and returns only a generic available/unavailable status. The existing `/api/health` endpoint remains an application liveness check and does not depend on PostgreSQL.
