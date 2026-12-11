@@ -4,6 +4,8 @@ import { Pool } from "pg";
 import { assertDedicatedIntegrationDatabaseUrl } from "../../../src/lib/db/integration-test-database";
 import {
   claimNextQueuedAnalysisRun,
+  ANALYSIS_PARSER_VERSION,
+  ANALYSIS_PIPELINE_VERSION,
   completeAnalysisRun,
   createAnalysisRun,
   failAnalysisRun,
@@ -17,6 +19,7 @@ import {
 import { acquireIndexingWorkerLock, INDEXING_WORKER_LOCK_KEY } from "../../../src/lib/indexing/worker-lock";
 import { processClaimedAnalysisRun, type AnalysisWorkerDependencies } from "../../../src/lib/analysis/worker";
 import { analyzeSnapshotFiles } from "../../../src/lib/analysis/repository-analysis";
+import { decodeAnalysisCursor, getAnalysisStatus, getAnalysisSymbols, getFileDependencies, getDependencyGraph } from "../../../src/lib/analysis/read-api";
 import parserCore from "../../../src/lib/analysis/typescript-parser-core.cjs";
 import type { AnalysisReferenceInput } from "../../../src/lib/analysis/persistence";
 import type { ParseSummary } from "../../../src/lib/analysis/types";
@@ -84,6 +87,43 @@ function internalRef(parse: ParseSummary, targetFileId: string): AnalysisReferen
 }
 
 describe("analysis persistence PostgreSQL integration", () => {
+  it("reads only a published run and provides stable symbols, references, and bounded graph data", async () => {
+    const fixture = await fixtureSnapshot(["src/main.ts", "src/target.ts"]);
+    const created = await createAnalysisRun({ repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, pipelineVersion: "read-api-integration", parserVersion: "5.9.3", filesTotal: 2 }, { pool: db() });
+    if (created.kind !== "ok") throw new Error("Expected a read API integration run.");
+    await startAnalysisRun(created.value.run.id, { pool: db() });
+    const parsed = summary(true, false);
+    const sourceId = fixture.fileIds.get("src/main.ts")!;
+    const targetId = fixture.fileIds.get("src/target.ts")!;
+    expect((await persistAnalysisBatch(created.value.run.id, [
+      { fileId: sourceId, outcome: "parsed", analysis: parsed, references: [internalRef(parsed, targetId)] },
+      { fileId: targetId, outcome: "parsed", analysis: summary(false, false), references: [] },
+    ], { pool: db() })).kind).toBe("ok");
+    const coverage = { complete: true, totalFiles: 2, analyzedFiles: 2, skippedFileCount: 0, skippedFiles: [], skippedPathSamplesTruncated: false, processedReferenceCount: 1, skippedReferenceCount: 0, incompleteReasons: [] };
+    await completeAnalysisRun(created.value.run.id, coverage, { pool: db() });
+
+    const newer = await createAnalysisRun({ repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, pipelineVersion: ANALYSIS_PIPELINE_VERSION, parserVersion: ANALYSIS_PARSER_VERSION, filesTotal: 2 }, { pool: db() });
+    if (newer.kind !== "ok") throw new Error("Expected a queued current-version run.");
+    const status = await getAnalysisStatus(fixture.repositoryId, fixture.snapshotId, { pool: db() });
+    expect(status).toMatchObject({ kind: "ok", value: { state: "queued", runCount: 2, runsTruncated: false, recommendedPublishedRunId: created.value.run.id } });
+    expect(status.kind === "ok" && status.value.runs).toEqual(expect.arrayContaining([expect.objectContaining({ id: created.value.run.id, status: "succeeded" }), expect.objectContaining({ id: newer.value.run.id, status: "queued" })]));
+    expect(await getAnalysisSymbols({ scope: { repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, analysisRunId: newer.value.run.id }, fileId: null, limit: 20, cursor: null }, { pool: db() })).toEqual({ kind: "not_found" });
+    const first = await getAnalysisSymbols({ scope: { repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, analysisRunId: created.value.run.id }, fileId: null, limit: 1, cursor: null }, { pool: db() });
+    expect(first.kind).toBe("ok");
+    if (first.kind !== "ok" || !first.value.nextCursor) throw new Error("Expected a second symbol page.");
+    const cursor = decodeAnalysisCursor(first.value.nextCursor, { repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, analysisRunId: created.value.run.id, filter: "" });
+    expect(cursor).not.toBeNull();
+    const second = await getAnalysisSymbols({ scope: { repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, analysisRunId: created.value.run.id }, fileId: null, limit: 1, cursor }, { pool: db() });
+    expect(second).toMatchObject({ kind: "ok", value: { items: [{ file: { path: "src/target.ts" } }], nextCursor: null } });
+    expect(await getFileDependencies({ scope: { repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, analysisRunId: created.value.run.id }, fileId: sourceId, direction: "outgoing", limit: 20, cursor: null }, { pool: db() })).toMatchObject({ kind: "ok", value: { items: [{ resolutionStatus: "internal", target: { fileId: targetId, path: "src/target.ts" } }] } });
+    expect(await getFileDependencies({ scope: { repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, analysisRunId: created.value.run.id }, fileId: targetId, direction: "incoming", limit: 20, cursor: null }, { pool: db() })).toMatchObject({ kind: "ok", value: { items: [{ source: { fileId: sourceId, path: "src/main.ts" } }] } });
+    const graph = await getDependencyGraph(
+      { scope: { repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, analysisRunId: created.value.run.id }, nodeLimit: 20, edgeLimit: 20 },
+      { pool: db() },
+    );
+    expect(graph).toMatchObject({ kind: "ok", value: { graph: { nodes: [{ path: "src/main.ts" }, { path: "src/target.ts" }], edges: [{ sourcePath: "src/main.ts", targetPath: "src/target.ts", referenceCount: 1 }], cycles: { basis: "complete_persisted_analysis", absenceIsMeaningful: true } } } });
+  });
+
   it("reconciles and executes a snapshot-pinned synthetic analysis under the worker advisory lock", async () => {
     const fixture = await fixtureSnapshot(["src/main.ts", "src/target.ts"]);
     const main = 'import { answer } from "./target"; export const result = answer;';

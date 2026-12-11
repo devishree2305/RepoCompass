@@ -179,7 +179,7 @@ const SECRET_CONTENT_PATTERNS = [
 
 const UNSAFE_TEXT_CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
 const GIT_SHA_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
-const MAX_REPOSITORY_PATH_LENGTH = 1_024;
+export const MAX_REPOSITORY_PATH_LENGTH = 1_024;
 
 export function isSafeRelativePosixPath(path: unknown): path is string {
   if (
