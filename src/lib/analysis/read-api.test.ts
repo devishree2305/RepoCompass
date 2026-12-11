@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { decodeAnalysisCursor, encodeAnalysisCursor, getAnalysisStatus, getAnalysisSymbols, getDependencyGraph, getFileDependencies } from "./read-api";
+import { ANALYSIS_READ_LIMITS, decodeAnalysisCursor, encodeAnalysisCursor, getAnalysisStatus, getAnalysisSymbols, getDependencyGraph, getFileDependencies } from "./read-api";
 import { parseDependencyQuery, parseGraphQuery, parseStatusQuery, parseSymbolQuery } from "./read-api-params";
+import { buildDependencyGraph } from "./dependency-graph";
+import parserCore from "./typescript-parser-core.cjs";
 
 const repositoryId = randomUUID(), snapshotId = randomUUID(), analysisRunId = randomUUID(), fileId = randomUUID();
 const scope = { repositoryId, snapshotId, analysisRunId };
@@ -28,6 +30,15 @@ describe("analysis read API validation", () => {
     expect(decodeAnalysisCursor(cursor, { ...scope, snapshotId: randomUUID(), filter: "" })).toBeNull();
     const changedFilter = encodeAnalysisCursor({ ...scope, filter: fileId, key: ["src/a.ts", "1", fileId, "0"] });
     expect(parseSymbolQuery(new URLSearchParams(`snapshotId=${snapshotId}&analysisRunId=${analysisRunId}&cursor=${changedFilter}`), repositoryId).ok).toBe(false);
+  });
+  it("round-trips a cursor for an accepted long multibyte path and rejects oversized tokens", () => {
+    const path = `${Array.from({ length: 14 }, () => "漢".repeat(70)).join("/")}.ts`;
+    expect(path.length).toBe(996);
+    const cursor = encodeAnalysisCursor({ ...scope, filter: "", key: [path, "1", fileId, "0"] });
+    expect(cursor.length).toBeGreaterThan(4_096);
+    expect(parseSymbolQuery(new URLSearchParams({ snapshotId, analysisRunId, cursor }), repositoryId).ok).toBe(true);
+    const oversized = "A".repeat(ANALYSIS_READ_LIMITS.maxCursorLength + 1);
+    expect(parseSymbolQuery(new URLSearchParams({ snapshotId, analysisRunId, cursor: oversized }), repositoryId).ok).toBe(false);
   });
 });
 
@@ -105,6 +116,41 @@ describe("analysis read models", () => {
     const db = pool([{ pipelineVersion: "v", parserVersion: "p", status: "succeeded", coverageReport: { complete: true } }], [a, b], edges);
     const result = await getDependencyGraph({ scope, nodeLimit: 1, edgeLimit: 1 }, { pool: db });
     expect(result).toMatchObject({ kind: "ok", value: { graph: { nodes: [{ path: "a.ts" }], edges: [], cycles: { components: [["a.ts", "b.ts"]], responseTruncated: true, absenceIsMeaningful: true }, truncation: { truncated: true, nodesOmitted: 1, edgesOmitted: 2 } } } });
+  });
+  it("matches analyzer type-only semantics for inline imports, re-exports, mixed bindings, and statement-level imports", async () => {
+    const sourceText = [
+      'import { type InlineImport } from "./model";',
+      'export { type InlineExport } from "./model";',
+      'import { type MixedType, runtimeValue } from "./model";',
+      'import type { StatementOnly } from "./model";',
+    ].join("\n");
+    const parsed = parserCore.parseSource("src/main.ts", sourceText);
+    const target = parserCore.parseSource("src/model.ts", "export interface Model { value: string }");
+    const expected = buildDependencyGraph([
+      { path: "src/main.ts", analysis: parsed },
+      { path: "src/model.ts", analysis: target },
+    ]).edges[0]!;
+    expect(expected).toMatchObject({ referenceCount: 4, typeOnlyReferenceCount: 3, potentiallyRuntimeReferenceCount: 1 });
+
+    const sourceFileId = randomUUID(), targetFileId = randomUUID();
+    const persistedEdges = parsed.moduleReferences.map((reference) => ({
+      sourceFileId, sourcePath: "src/main.ts", targetFileId, targetPath: "src/model.ts",
+      kind: reference.kind, typeOnly: reference.typeOnly, bindings: reference.bindings,
+      startOffset: reference.range.start.offset,
+    }));
+    const db = pool(
+      [{ pipelineVersion: "v", parserVersion: "p", status: "succeeded", coverageReport: { complete: true } }],
+      [{ fileId: sourceFileId, path: "src/main.ts", outcome: "parsed" }, { fileId: targetFileId, path: "src/model.ts", outcome: "parsed" }],
+      persistedEdges,
+    );
+    const result = await getDependencyGraph({ scope, nodeLimit: 20, edgeLimit: 20 }, { pool: db });
+    expect(result).toMatchObject({ kind: "ok", value: { graph: { edges: [{ referenceCount: expected.referenceCount, typeOnlyReferenceCount: expected.typeOnlyReferenceCount, potentiallyRuntimeReferenceCount: expected.potentiallyRuntimeReferenceCount }] } } });
+    if (result.kind === "ok") {
+      const graph = result.value.graph as { edges: Array<{ evidence: Array<{ typeOnly: boolean }> }> };
+      expect(graph.edges[0]?.evidence.map((entry) => entry.typeOnly)).toEqual(expected.evidence.map((entry) => entry.typeOnly));
+    }
+    const edgeSql = (db as { query: ReturnType<typeof vi.fn> }).query.mock.calls[2][0] as string;
+    expect(edgeSql).toContain("ref.bindings");
   });
   it("sanitizes query failures as a database failure result", async () => {
     const query = vi.fn().mockRejectedValue(new Error("secret connection string"));

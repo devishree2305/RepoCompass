@@ -1,8 +1,16 @@
 import type { Pool } from "pg";
 import { getPool } from "../db/pool";
+import { MAX_REPOSITORY_PATH_LENGTH } from "../indexing/file-selection";
 import { ANALYSIS_PARSER_VERSION, ANALYSIS_PIPELINE_VERSION } from "./persistence";
 
-export const ANALYSIS_READ_LIMITS = Object.freeze({ defaultPageSize: 20, maxPageSize: 50, maxCursorLength: 4_096, maxStatusRuns: 100, defaultGraphNodes: 200, maxGraphNodes: 500, defaultGraphEdges: 500, maxGraphEdges: 2_000, maxGraphSourceRows: 10_001, maxCoverageBytes: 256 * 1024 });
+const MAX_CURSOR_JSON_BYTES = 6 * MAX_REPOSITORY_PATH_LENGTH // JSON may escape each lone UTF-16 surrogate as six UTF-8 bytes.
+  + 3 * 36 // repository, snapshot, and analysis-run UUIDs
+  + (36 + ":outgoing".length) // the largest bound filter
+  + (10 + 36 + 10) // symbol cursor offset, file UUID, and ordinal
+  + 16 // quotes around the eight string values
+  + 256; // JSON keys, separators, brackets, version, and conservative envelope allowance
+const MAX_ENCODED_CURSOR_LENGTH = Math.ceil(MAX_CURSOR_JSON_BYTES / 3) * 4; // unpadded base64url cannot exceed padded base64 length
+export const ANALYSIS_READ_LIMITS = Object.freeze({ defaultPageSize: 20, maxPageSize: 50, maxCursorLength: MAX_ENCODED_CURSOR_LENGTH, maxStatusRuns: 100, defaultGraphNodes: 200, maxGraphNodes: 500, defaultGraphEdges: 500, maxGraphEdges: 2_000, maxGraphSourceRows: 10_001, maxCoverageBytes: 256 * 1024 });
 type Queryable = Pick<Pool, "query">;
 type ReadResult<T> = { kind: "ok"; value: T } | { kind: "not_found" } | { kind: "database_failure" };
 export interface ReadScope { repositoryId: string; snapshotId: string; analysisRunId: string }
@@ -188,7 +196,7 @@ export async function getDependencyGraph(input: { scope: ReadScope; nodeLimit: n
 }
 interface GraphRunRow { pipelineVersion: string; parserVersion: string; status: "succeeded" | "partial"; coverageReport: unknown }
 interface GraphNodeRow { fileId: string; path: string; outcome: string }
-interface GraphEdgeRow { sourceFileId: string; sourcePath: string; targetFileId: string; targetPath: string; kind: string; typeOnly: boolean; startOffset: number }
+interface GraphEdgeRow { sourceFileId: string; sourcePath: string; targetFileId: string; targetPath: string; kind: string; typeOnly: boolean; bindings: unknown[]; startOffset: number }
 const GRAPH_SCOPE_SQL = `SELECT run.pipeline_version AS "pipelineVersion", run.parser_version AS "parserVersion", run.status, run.coverage_report AS "coverageReport"
 FROM analysis_runs run JOIN indexing_jobs snapshot ON snapshot.id = run.snapshot_id AND snapshot.repository_id = run.repository_id
 WHERE run.repository_id = $1::uuid AND run.snapshot_id = $2::uuid AND run.id = $3::uuid
@@ -199,7 +207,7 @@ JOIN indexing_jobs snapshot ON snapshot.id = run.snapshot_id AND snapshot.reposi
 JOIN repository_files file ON file.id = result.file_id AND file.indexing_job_id = run.snapshot_id
 WHERE run.repository_id = $1::uuid AND run.snapshot_id = $2::uuid AND run.id = $3::uuid
 AND snapshot.status = 'succeeded' AND run.status IN ('succeeded','partial') ORDER BY file.path COLLATE "C", file.id LIMIT $4`;
-const GRAPH_EDGES_SQL = `SELECT ref.source_file_id AS "sourceFileId", source.path AS "sourcePath", ref.target_file_id AS "targetFileId", target.path AS "targetPath", ref.kind, ref.type_only AS "typeOnly", ref.start_offset AS "startOffset"
+const GRAPH_EDGES_SQL = `SELECT ref.source_file_id AS "sourceFileId", source.path AS "sourcePath", ref.target_file_id AS "targetFileId", target.path AS "targetPath", ref.kind, ref.type_only AS "typeOnly", ref.bindings, ref.start_offset AS "startOffset"
 FROM analysis_references ref JOIN analysis_runs run ON run.id = ref.run_id AND run.snapshot_id = ref.snapshot_id
 JOIN indexing_jobs snapshot ON snapshot.id = run.snapshot_id AND snapshot.repository_id = run.repository_id
 JOIN repository_files source ON source.id = ref.source_file_id AND source.indexing_job_id = run.snapshot_id
@@ -210,7 +218,7 @@ ORDER BY source.path COLLATE "C", target.path COLLATE "C", ref.start_offset, ref
 interface GraphEdge { fromPath: string; toPath: string; referenceCount: number; typeOnlyReferenceCount: number; potentiallyRuntimeReferenceCount: number; evidence: Array<{ kind: string; typeOnly: boolean; startOffset: number }> }
 function aggregateEdges(rows: GraphEdgeRow[]): GraphEdge[] {
   const map = new Map<string, GraphEdge>();
-  for (const r of rows) { const key = `${r.sourceFileId}:${r.targetFileId}`; const edge = map.get(key) ?? { fromPath: r.sourcePath, toPath: r.targetPath, referenceCount: 0, typeOnlyReferenceCount: 0, potentiallyRuntimeReferenceCount: 0, evidence: [] }; edge.referenceCount++; if (r.typeOnly) edge.typeOnlyReferenceCount++; else edge.potentiallyRuntimeReferenceCount++; if (edge.evidence.length < 5) edge.evidence.push({ kind: r.kind, typeOnly: r.typeOnly, startOffset: r.startOffset }); map.set(key, edge); }
+  for (const r of rows) { const key = `${r.sourceFileId}:${r.targetFileId}`; const edge = map.get(key) ?? { fromPath: r.sourcePath, toPath: r.targetPath, referenceCount: 0, typeOnlyReferenceCount: 0, potentiallyRuntimeReferenceCount: 0, evidence: [] }; const typeOnly = isEffectivelyTypeOnly(r.typeOnly, r.bindings); edge.referenceCount++; if (typeOnly) edge.typeOnlyReferenceCount++; else edge.potentiallyRuntimeReferenceCount++; if (edge.evidence.length < 5) edge.evidence.push({ kind: r.kind, typeOnly, startOffset: r.startOffset }); map.set(key, edge); }
   return [...map.values()].sort((a,b) => compareText(a.fromPath,b.fromPath) || compareText(a.toPath,b.toPath));
 }
 function cyclicComponents(paths: string[], edges: GraphEdge[]): string[][] {
@@ -223,4 +231,7 @@ function cyclicComponents(paths: string[], edges: GraphEdge[]): string[][] {
   return cycles.sort((a,b)=>compareText(a[0],b[0]));
 }
 function record(x: unknown): x is Record<string, unknown> { return typeof x === "object" && x !== null && !Array.isArray(x); }
+function isEffectivelyTypeOnly(statementTypeOnly: boolean, bindings: unknown): boolean {
+  return statementTypeOnly || (Array.isArray(bindings) && bindings.length > 0 && bindings.every((binding) => record(binding) && binding.typeOnly === true));
+}
 function compareText(a: string,b: string): number { return a < b ? -1 : a > b ? 1 : 0; }
