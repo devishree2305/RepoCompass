@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { describe, expect, it, vi } from "vitest";
-import { ParserWorkerClient } from "./parser-worker";
+import { DEFAULT_PARSER_WORKER_LIMITS, ParserWorkerClient } from "./parser-worker";
 import { ParserError, type ParseSummary } from "./types";
 
 const fixture = join(process.cwd(), "src", "lib", "analysis", "parser-worker-fixture.cjs");
@@ -79,7 +79,7 @@ describe("parser worker-thread prototype", () => {
 
   it("terminates a timed-out worker and creates a replacement for the next request", async () => {
     let workers = 0;
-    const client = new ParserWorkerClient(() => { workers += 1; return fixtureFactory(); }, 800);
+    const client = new ParserWorkerClient(() => { workers += 1; return fixtureFactory(); }, DEFAULT_PARSER_WORKER_LIMITS.timeoutMs);
     try {
       await expect(client.parse({ fileName: "sample.ts", sourceText: "__fixture_timeout__" })).rejects.toMatchObject({ code: "parser_timeout" });
       const result = await client.parse({ fileName: "next.ts", sourceText: "const replacement = true;" });

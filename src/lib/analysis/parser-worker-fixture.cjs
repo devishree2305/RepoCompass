@@ -15,6 +15,6 @@ parentPort.on("message", ({ id, fileName, sourceText }) => {
     }
   };
   if (sourceText === "__fixture_delay__") setTimeout(respond, 100);
-  else if (sourceText === "__fixture_timeout__") setTimeout(respond, 1_100);
+  else if (sourceText === "__fixture_timeout__") { /* Intentionally never reply; the client timeout must terminate this worker. */ }
   else respond();
 });

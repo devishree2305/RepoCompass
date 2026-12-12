@@ -370,6 +370,28 @@ export function createFileExplorerController(options: ExplorerControllerOptions)
         publish();
       });
     },
+    selectFileById(fileId: string, expectedPath: string) {
+      const snapshotId = pinnedSnapshotId;
+      if (!snapshotId || disposed || !isUuid(fileId) || !isSafeRepoPath(expectedPath)) return;
+      contentController?.abort();
+      const controller = new AbortController(); contentController = controller;
+      const requestGeneration = generation;
+      state = { ...state, selectedFile: null, content: { phase: "loading", value: null, message: null } }; publish();
+      void fetchContent(options.repositoryId, fileId, snapshotId, controller.signal).then((result) => {
+        if (disposed || controller.signal.aborted || generation !== requestGeneration || contentController !== controller) return;
+        contentController = null;
+        if (!result.ok || !sameUuid(result.value.snapshot.id, snapshotId) || result.value.file.fileId !== fileId || result.value.file.path !== expectedPath) {
+          state = { ...state, content: { phase: "error", value: null, message: result.ok ? "This file is not part of the selected snapshot." : result.message } };
+        } else {
+          const file = { ...result.value.file, type: "file" as const, name: basename(result.value.file.path) };
+          state = { ...state, selectedFile: file, content: { phase: "ready", value: result.value, message: null } };
+        }
+        publish();
+      }).catch(() => {
+        if (disposed || controller.signal.aborted || generation !== requestGeneration || contentController !== controller) return;
+        contentController = null; state = { ...state, content: { phase: "error", value: null, message: "File content could not be loaded. Please retry." } }; publish();
+      });
+    },
     clearSelection() {
       contentController?.abort();
       contentController = null;
@@ -482,6 +504,11 @@ function isUuid(value: unknown): value is string {
 
 function sameUuid(left: unknown, right: string): left is string {
   return isUuid(left) && left.toLowerCase() === right.toLowerCase();
+}
+
+function isSafeRepoPath(path: string): boolean {
+  return path.length > 0 && path.length <= 1_024 && !path.startsWith("/") && !path.includes("\\") && !/^[A-Za-z]:/.test(path) &&
+    !/[\u0000-\u001f\u007f]/.test(path) && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
 function basename(path: unknown): string {

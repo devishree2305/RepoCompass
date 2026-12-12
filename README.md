@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/devishree2305/RepoCompass/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/devishree2305/RepoCompass/actions/workflows/ci.yml)
 
-RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring successful snapshots with a read-only source viewer. The backend provides GitHub ingestion, bounded in-process indexing and analysis workers, and snapshot-pinned repository/file APIs. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest dependency resolution, versioned PostgreSQL persistence, and automatic analysis. M6.5 adds read-only analysis status, symbol, file-dependency, and bounded dependency-graph APIs. The analysis UI, search, and AI explanations remain planned.
+RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring successful snapshots with a read-only source viewer. The backend provides GitHub ingestion, bounded in-process indexing and analysis workers, and snapshot-pinned repository/file APIs. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest dependency resolution, versioned PostgreSQL persistence, and automatic analysis. M6.5 provides read-only analysis APIs; M6.6 adds a dedicated dependency explorer with an interactive, bounded graph. Repository-wide search and AI explanations remain planned.
 
 ## Requirements
 
@@ -118,6 +118,14 @@ GET /api/repositories/123e4567-e89b-12d3-a456-426614174000/analysis?snapshotId=1
 ```
 
 For symbols/dependencies/graphs, first choose an `analysisRunId` from this response and pass it with the same `snapshotId`. A symbols page resembles `{"repositoryId":"…","snapshotId":"…","analysisRunId":"…","items":[{"id":"…","file":{"id":"…","path":"src/index.ts"},"name":"start","kind":"function","parent":null,"export":{"default":false},"range":{"start":{"offset":0,"line":1,"column":1},"end":{"offset":24,"line":1,"column":25}}}],"nextCursor":null}`. Graph results include `nodes`, deduplicated `edges`, `cycles` with `basis`/coverage fields, and `truncation` returned/omitted counts.
+
+## Static analysis explorer (M6.6)
+
+The snapshot explorer includes a static-analysis workspace. It polls analysis status for the selected successful snapshot, separates active analysis from the recommended published run, and displays coverage, skipped files, symbols, and dependency references. Symbol selection highlights the parser's UTF-16 source range. Incoming/outgoing references identify resolution and type-only status; internal files can be opened in the same pinned snapshot. A dedicated Dependency Explorer provides a React Flow canvas with deterministic Dagre layout, compact file cards with actual directory context, full and focused views, path/test filters, minimap, pan/zoom/fit/reset, expanded mode, cycle and edge-type cues, selected-file details, and accessible file/dependency lists. Filtering is local and does not alter analysis coverage or server truncation. Graph edges are recorded references, not runtime execution order. Partial coverage is shown explicitly; absence of displayed cycles is not evidence that a repository is cycle-free.
+
+All analysis reads explicitly use the explorer's `snapshotId` and selected `analysisRunId`; changing the successful snapshot resets analysis view state. Repository strings and source text remain rendered as text. The graph libraries are dynamically loaded only when Dependency Explorer is opened. Codex validation passed 475 tests across 47 files and 8 focused graph tests; a follow-up addressing three Codex review findings passed 480 tests across 48 files and 13 focused tests, plus lint, typecheck, production build, and diff check. The user reports the earlier PostgreSQL suite passed 21/21 before the final graph redesign, and reports 9/9 redesign browser checks passed before the follow-up UI-state fixes. PostgreSQL integration was not rerun; browser retesting of the follow-up fixes is pending. Bundle measurements and attribution are in `docs/EVIDENCE_PACK.md`.
+
+Java/Spring Boot analysis, additional language support, function-level call graphs, interactive control-flow graphs, and framework-aware application tracing are proposed future capabilities outside the implemented MVP. Current priorities are analysis hardening, repository search, evidence-grounded AI, Codex capabilities, deployment, and submission readiness.
 
 ## Continuous integration
 
