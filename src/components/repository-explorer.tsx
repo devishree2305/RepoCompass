@@ -21,6 +21,7 @@ import {
 } from "../lib/client/repositories";
 import { SourceCodeViewer } from "./source-code-viewer";
 import { CopyCommitSha } from "./copy-commit-sha";
+import { AnalysisWorkbench } from "./analysis-workbench";
 
 const INITIAL_EXPLORER_STATE = initialExplorerState();
 
@@ -33,6 +34,7 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [snapshotChoice, setSnapshotChoice] = useState(initialSnapshotId ?? "latest");
+  const [highlightRange, setHighlightRange] = useState<{ start: number; end: number } | null>(null);
   const controller = useRef<ReturnType<typeof createFileExplorerController> | null>(null);
   const historyController = useRef<AbortController | null>(null);
   const historyGeneration = useRef(0);
@@ -147,14 +149,15 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
       {explorer.phase === "error" && <div className="state-panel state-error" role="alert"><p>{explorer.error}</p><button type="button" className="button button-secondary" onClick={retryExplorer}>Retry snapshot</button></div>}
       {explorer.phase === "no_snapshot" && <div className="state-panel empty-state" role="status"><h2>No successful snapshot yet</h2><p>Repository files become available after an indexing attempt succeeds.</p></div>}
 
-      {explorer.phase === "ready" && <div className="explorer-workspace">
+      {explorer.phase === "ready" && <>
+      <div className="explorer-workspace">
         <section className="file-tree-panel" aria-labelledby="file-tree-title">
           <div className="explorer-panel-heading"><div><p className="eyebrow">Snapshot files</p><h2 id="file-tree-title">File tree</h2></div></div>
           {root?.children.length === 0 && !root.loading && !root.error && <p className="tree-empty" role="status">This successful snapshot contains no indexed files.</p>}
           {root?.error && <div className="inline-error" role="alert"><p>{root.error}</p><button className="text-button" type="button" onClick={() => controller.current?.retryDirectory("")}>Retry root files</button></div>}
           <ul className="file-tree" aria-label="Repository files">
             {root?.children.map((node) => <TreeItem key={`${node.type}:${node.path}`} node={node} state={explorer}
-              onSelect={(file) => controller.current?.selectFile(file)}
+              onSelect={(file) => { setHighlightRange(null); controller.current?.selectFile(file); }}
               onToggle={(path) => controller.current?.toggleDirectory(path)}
               onLoadMore={(path) => controller.current?.loadMore(path)}
               onRetry={(path) => controller.current?.retryDirectory(path)} />)}
@@ -171,10 +174,16 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
             phase={explorer.content.phase}
             content={explorer.content.value?.file.content ?? null}
             error={explorer.content.message}
-            onRetry={() => controller.current?.selectFile(explorer.selectedFile!)}
+            onRetry={() => explorer.selectedFile && controller.current?.selectFile(explorer.selectedFile)}
+            highlightRange={highlightRange}
           /> : <div className="source-empty" role="status"><span className="source-empty-icon" aria-hidden="true">⌘</span><h2>Select a file</h2><p>Choose a file from the pinned snapshot to inspect its contents.</p></div>}
         </section>
-      </div>}
+      </div>
+      <AnalysisWorkbench key={`${repositoryId}:${explorer.snapshot?.id ?? "none"}`} repositoryId={repositoryId} snapshotId={explorer.snapshot?.id ?? null} selectedFile={explorer.selectedFile}
+        onOpenFile={(fileId, path) => { setHighlightRange(null); controller.current?.selectFileById(fileId, path); }}
+        onOpenEvidence={(fileId, path, range) => { setHighlightRange(range); controller.current?.selectFileById(fileId, path); }}
+        onHighlightSymbol={setHighlightRange} />
+      </>}
     </section>
   );
 
