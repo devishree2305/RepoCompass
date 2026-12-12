@@ -34,6 +34,9 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [snapshotChoice, setSnapshotChoice] = useState(initialSnapshotId ?? "latest");
+  const [workspaceMode, setWorkspaceMode] = useState<"code" | "dependencies">("code");
+  const [fileNavigationCollapsed, setFileNavigationCollapsed] = useState(false);
+  const [graphSelectedFileId, setGraphSelectedFileId] = useState<string | null>(null);
   const [highlightRange, setHighlightRange] = useState<{ start: number; end: number } | null>(null);
   const controller = useRef<ReturnType<typeof createFileExplorerController> | null>(null);
   const historyController = useRef<AbortController | null>(null);
@@ -106,6 +109,7 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
 
   function switchSnapshot(value: string) {
     setSnapshotChoice(value);
+    setGraphSelectedFileId(null);
     controller.current?.switchSnapshot(value === "latest" ? null : value);
   }
 
@@ -117,8 +121,6 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
   }
 
   const identity = repository?.canonicalFullName ?? "Repository explorer";
-  const root = explorer.directories[""];
-
   return (
     <section className="explorer-page" aria-label={`Code explorer for ${identity}`}>
       <div className="explorer-heading">
@@ -145,51 +147,61 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
         <time dateTime={explorer.snapshot.finishedAt}>{formatDate(explorer.snapshot.finishedAt)}</time>
       </div>}
 
+      {explorer.phase === "ready" && <nav className="explorer-mode-switch" aria-label="Repository exploration modes">
+        <button type="button" aria-current={workspaceMode === "code" ? "page" : undefined} onClick={() => setWorkspaceMode("code")}>Code explorer</button>
+        <button type="button" aria-current={workspaceMode === "dependencies" ? "page" : undefined} onClick={() => { if (!graphSelectedFileId && explorer.selectedFile) setGraphSelectedFileId(explorer.selectedFile.fileId); setWorkspaceMode("dependencies"); }}>Dependency explorer</button>
+      </nav>}
+
       {explorer.phase === "loading" && <div className="state-panel explorer-loading" role="status"><span className="spinner" aria-hidden="true" /> Resolving successful snapshot…</div>}
       {explorer.phase === "error" && <div className="state-panel state-error" role="alert"><p>{explorer.error}</p><button type="button" className="button button-secondary" onClick={retryExplorer}>Retry snapshot</button></div>}
       {explorer.phase === "no_snapshot" && <div className="state-panel empty-state" role="status"><h2>No successful snapshot yet</h2><p>Repository files become available after an indexing attempt succeeds.</p></div>}
 
       {explorer.phase === "ready" && <>
-      <div className="explorer-workspace">
-        <section className="file-tree-panel" aria-labelledby="file-tree-title">
-          <div className="explorer-panel-heading"><div><p className="eyebrow">Snapshot files</p><h2 id="file-tree-title">File tree</h2></div></div>
-          {root?.children.length === 0 && !root.loading && !root.error && <p className="tree-empty" role="status">This successful snapshot contains no indexed files.</p>}
-          {root?.error && <div className="inline-error" role="alert"><p>{root.error}</p><button className="text-button" type="button" onClick={() => controller.current?.retryDirectory("")}>Retry root files</button></div>}
-          <ul className="file-tree" aria-label="Repository files">
-            {root?.children.map((node) => <TreeItem key={`${node.type}:${node.path}`} node={node} state={explorer}
-              onSelect={(file) => { setHighlightRange(null); controller.current?.selectFile(file); }}
-              onToggle={(path) => controller.current?.toggleDirectory(path)}
-              onLoadMore={(path) => controller.current?.loadMore(path)}
-              onRetry={(path) => controller.current?.retryDirectory(path)} />)}
-          </ul>
-          {root?.loading && <p className="tree-loading" role="status"><span className="spinner" aria-hidden="true" /> Loading files…</p>}
-          {root?.nextCursor && !root.error && <button className="tree-load-more" type="button" disabled={root.loading} onClick={() => controller.current?.loadMore("")}>Load more files</button>}
-          {historyError && <p className="field-help" role="status">Snapshot history could not be loaded. The latest successful snapshot is still available.</p>}
-          {!historyError && historyCursor && <button className="tree-load-more" type="button" disabled={historyLoading} onClick={() => void loadHistory(historyCursor)}>{historyLoading ? "Loading snapshots…" : "Load older snapshots"}</button>}
-        </section>
-
-        <section className="source-panel" aria-label="Selected source file">
-          {explorer.selectedFile ? <SourceCodeViewer
-            file={explorer.selectedFile}
-            phase={explorer.content.phase}
-            content={explorer.content.value?.file.content ?? null}
-            error={explorer.content.message}
-            onRetry={() => explorer.selectedFile && controller.current?.selectFile(explorer.selectedFile)}
-            highlightRange={highlightRange}
-          /> : <div className="source-empty" role="status"><span className="source-empty-icon" aria-hidden="true">⌘</span><h2>Select a file</h2><p>Choose a file from the pinned snapshot to inspect its contents.</p></div>}
-        </section>
-      </div>
-      <AnalysisWorkbench key={`${repositoryId}:${explorer.snapshot?.id ?? "none"}`} repositoryId={repositoryId} snapshotId={explorer.snapshot?.id ?? null} selectedFile={explorer.selectedFile}
-        onOpenFile={(fileId, path) => { setHighlightRange(null); controller.current?.selectFileById(fileId, path); }}
-        onOpenEvidence={(fileId, path, range) => { setHighlightRange(range); controller.current?.selectFileById(fileId, path); }}
-        onHighlightSymbol={setHighlightRange} />
+      {workspaceMode === "code" ? <>
+        <div className="explorer-workspace">
+          <FileTreePanel state={explorer} historyError={historyError} historyCursor={historyCursor} historyLoading={historyLoading} onLoadHistory={() => void loadHistory(historyCursor)} onSelect={(file) => { setHighlightRange(null); setGraphSelectedFileId(file.fileId); controller.current?.selectFile(file); }} onToggle={(path) => controller.current?.toggleDirectory(path)} onLoadMore={(path) => controller.current?.loadMore(path)} onRetry={(path) => controller.current?.retryDirectory(path)} />
+          <section className="source-panel" aria-label="Selected source file">
+            {explorer.selectedFile ? <SourceCodeViewer file={explorer.selectedFile} phase={explorer.content.phase} content={explorer.content.value?.file.content ?? null} error={explorer.content.message} onRetry={() => explorer.selectedFile && controller.current?.selectFile(explorer.selectedFile)} highlightRange={highlightRange} /> : <div className="source-empty" role="status"><span className="source-empty-icon" aria-hidden="true">⌘</span><h2>Select a file</h2><p>Choose a file from the pinned snapshot to inspect its contents.</p></div>}
+          </section>
+        </div>
+        <AnalysisWorkbench key={`${repositoryId}:${explorer.snapshot?.id ?? "none"}`} repositoryId={repositoryId} snapshotId={explorer.snapshot?.id ?? null} selectedFile={explorer.selectedFile}
+          onOpenFile={(fileId, path) => { setHighlightRange(null); controller.current?.selectFileById(fileId, path); }}
+          onOpenEvidence={(fileId, path, range) => { setHighlightRange(range); controller.current?.selectFileById(fileId, path); }} onHighlightSymbol={setHighlightRange} />
+      </> : <div className={`dependency-explorer-layout ${fileNavigationCollapsed ? "navigation-collapsed" : ""}`}>
+        <FileTreePanel collapsed={fileNavigationCollapsed} onToggleCollapsed={() => setFileNavigationCollapsed((value) => !value)} graphMode state={explorer} historyError={historyError} historyCursor={historyCursor} historyLoading={historyLoading} onLoadHistory={() => void loadHistory(historyCursor)} onSelect={(file) => { setHighlightRange(null); setGraphSelectedFileId(file.fileId); controller.current?.selectFile(file); }} onToggle={(path) => controller.current?.toggleDirectory(path)} onLoadMore={(path) => controller.current?.loadMore(path)} onRetry={(path) => controller.current?.retryDirectory(path)} />
+        <AnalysisWorkbench key={`${repositoryId}:${explorer.snapshot?.id ?? "none"}:graph`} graphOnly graphSelectedFileId={graphSelectedFileId} onSelectGraphFile={setGraphSelectedFileId} repositoryId={repositoryId} snapshotId={explorer.snapshot?.id ?? null} selectedFile={explorer.selectedFile}
+          onOpenFile={(fileId, path) => { setHighlightRange(null); controller.current?.selectFileById(fileId, path); setWorkspaceMode("code"); }}
+          onOpenEvidence={(fileId, path, range) => { setHighlightRange(range); controller.current?.selectFileById(fileId, path); setWorkspaceMode("code"); }} onHighlightSymbol={setHighlightRange} />
+      </div>}
       </>}
     </section>
   );
 
 }
 
-function TreeItem({ node, state, onSelect, onToggle, onLoadMore, onRetry }: {
+function FileTreePanel({ state, historyError, historyCursor, historyLoading, onLoadHistory, onSelect, onToggle, onLoadMore, onRetry, graphMode = false, collapsed = false, onToggleCollapsed }: {
+  state: ExplorerState; historyError: string; historyCursor: string | null; historyLoading: boolean; onLoadHistory(): void;
+  onSelect(file: FileNode): void; onToggle(path: string): void; onLoadMore(path: string): void; onRetry(path: string): void;
+  graphMode?: boolean; collapsed?: boolean; onToggleCollapsed?(): void;
+}) {
+  const root = state.directories[""];
+  return <section className={`file-tree-panel ${graphMode ? "graph-file-navigation" : ""} ${collapsed ? "is-collapsed" : ""}`} aria-labelledby={graphMode ? "graph-file-tree-title" : "file-tree-title"}>
+    <div className="explorer-panel-heading"><div><p className="eyebrow">Snapshot files</p>{!collapsed && <h2 id={graphMode ? "graph-file-tree-title" : "file-tree-title"}>File tree</h2>}</div>
+      {graphMode && <button type="button" className="icon-button tree-collapse-button" aria-expanded={!collapsed} aria-label={collapsed ? "Expand file navigation" : "Collapse file navigation"} onClick={onToggleCollapsed}>{collapsed ? "›" : "‹"}</button>}
+    </div>
+    {!collapsed && <>
+      {root?.children.length === 0 && !root.loading && !root.error && <p className="tree-empty" role="status">This successful snapshot contains no indexed files.</p>}
+      {root?.error && <div className="inline-error" role="alert"><p>{root.error}</p><button className="text-button" type="button" onClick={() => onRetry("")}>Retry root files</button></div>}
+      <ul className="file-tree" aria-label="Repository files">{root?.children.map((node) => <TreeItem key={`${node.type}:${node.path}`} node={node} state={state} onSelect={onSelect} onToggle={onToggle} onLoadMore={onLoadMore} onRetry={onRetry} />)}</ul>
+      {root?.loading && <p className="tree-loading" role="status"><span className="spinner" aria-hidden="true" /> Loading files…</p>}
+      {root?.nextCursor && !root.error && <button className="tree-load-more" type="button" disabled={root.loading} onClick={() => onLoadMore("")}>Load more files</button>}
+      {historyError && <p className="field-help" role="status">Snapshot history could not be loaded. The latest successful snapshot is still available.</p>}
+      {!historyError && historyCursor && <button className="tree-load-more" type="button" disabled={historyLoading} onClick={onLoadHistory}>{historyLoading ? "Loading snapshots…" : "Load older snapshots"}</button>}
+    </>}
+  </section>;
+}
+
+export function TreeItem({ node, state, onSelect, onToggle, onLoadMore, onRetry }: {
   node: FileTreeNode;
   state: ExplorerState;
   onSelect(file: FileNode): void;
