@@ -1,30 +1,84 @@
 import { describe, expect, it } from "vitest";
-import { layoutDependencyGraph } from "./analysis-graph";
+import { dependencyTargetLabel, filterGraphLayout, isTestFilePath, layoutDependencyGraph, layoutFocusedDependencies } from "./analysis-graph";
 import type { DependencyGraph } from "./analysis-explorer";
 
-function graph(): DependencyGraph {
-  const node = (i: number) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, path: `src/${i}.ts`, outcome: "analyzed" });
-  const nodes = [node(1), node(2)];
-  return { repositoryId: "00000000-0000-4000-8000-000000000001", snapshotId: "00000000-0000-4000-8000-000000000002", analysisRunId: "00000000-0000-4000-8000-000000000003", pipelineVersion: "m6.4", parserVersion: "5.9.3", status: "partial", coverage: {}, graph: { nodes, edges: [{ sourceFileId: nodes[0].id, targetFileId: nodes[1].id, sourcePath: nodes[0].path, targetPath: nodes[1].path, referenceCount: 2, typeOnlyReferenceCount: 1, potentiallyRuntimeReferenceCount: 1, evidence: [] }], cycles: { components: [[nodes[0].path, nodes[1].path]], basis: "partial", analysisCoverageComplete: false, responseTruncated: true, absenceIsMeaningful: false }, truncation: { truncated: true, nodesReturned: 2, nodesOmitted: 1, edgesReturned: 1, edgesOmitted: 2 } } };
+function makeGraph(count = 4): DependencyGraph {
+  const node = (i: number) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, path: i === 4 ? "src/util.test.ts" : i === 3 ? "lib/alone.ts" : `src/${i}/index.ts`, outcome: "analyzed" });
+  const nodes = Array.from({ length: count }, (_, index) => node(index + 1));
+  const edge = (from: number, to: number) => ({ sourceFileId: nodes[from - 1].id, targetFileId: nodes[to - 1].id, sourcePath: nodes[from - 1].path, targetPath: nodes[to - 1].path, referenceCount: 1, typeOnlyReferenceCount: 0, potentiallyRuntimeReferenceCount: 1, evidence: [{ kind: "import", typeOnly: false, startOffset: 1 }] });
+  const edges = nodes.length >= 4 ? [edge(1, 2), edge(2, 1), edge(1, 1), edge(2, 4)] : [edge(1, 2)];
+  return { repositoryId: "00000000-0000-4000-8000-000000000001", snapshotId: "00000000-0000-4000-8000-000000000002", analysisRunId: "00000000-0000-4000-8000-000000000003", pipelineVersion: "m6.4", parserVersion: "5.9.3", status: "partial", coverage: {}, graph: { nodes, edges, cycles: { components: [[nodes[0].path, nodes[1].path], [nodes[0].path]], basis: "partial", analysisCoverageComplete: false, responseTruncated: true, absenceIsMeaningful: false }, truncation: { truncated: true, nodesReturned: nodes.length, nodesOmitted: 0, edgesReturned: edges.length, edgesOmitted: 0 } } };
 }
 
-describe("layoutDependencyGraph", () => {
-  it("lays out deterministically, preserves directed edges, and identifies cycle paths", () => {
-    const data = graph(); const first = layoutDependencyGraph(data); const second = layoutDependencyGraph(data);
+describe("directory-grouped and focused graph layouts", () => {
+  it("is deterministic, groups files by directory, and preserves directed edges and cycle metadata", () => {
+    const data = makeGraph(); const first = layoutDependencyGraph(data); const second = layoutDependencyGraph(data);
     expect(first.nodes).toEqual(second.nodes);
-    expect(first.edges[0]).toMatchObject({ sourceFileId: data.graph.nodes[0].id, targetFileId: data.graph.nodes[1].id });
-    expect(first.cyclePaths.has("src/1.ts")).toBe(true);
+    expect(first.edges.map((edge) => [edge.sourceFileId, edge.targetFileId])).toEqual(data.graph.edges.map((edge) => [edge.sourceFileId, edge.targetFileId]));
+    expect(first.nodes.find((node) => node.path === "src/1/index.ts")?.group).toBe("src/1");
+    expect(first.cyclePaths.has("src/1/index.ts")).toBe(true);
+    expect(first.edges.find((edge) => edge.sourceFileId === edge.targetFileId)?.cycle).toBe(true);
   });
-  it("bounds rendered nodes and excludes edges with omitted endpoints", () => {
-    const data = graph(); data.graph.nodes = Array.from({ length: 205 }, (_, i) => ({ id: `${i}`, path: `f/${i}.ts`, outcome: "analyzed" }));
-    data.graph.edges = [{ sourceFileId: data.graph.nodes[0].id, targetFileId: "omitted", sourcePath: "f/0.ts", targetPath: "f/204.ts", referenceCount: 1, typeOnlyReferenceCount: 0, potentiallyRuntimeReferenceCount: 1, evidence: [] }];
+
+  it("builds a focused neighborhood with incoming, outgoing, bidirectional, and self-loop references", () => {
+    const full = layoutDependencyGraph(makeGraph());
+    const focused = layoutFocusedDependencies(full, full.nodes.find((node) => node.path === "src/1/index.ts")!.id);
+    expect(focused.view).toBe("focused");
+    const selected = full.nodes.find((node) => node.path === "src/1/index.ts")!;
+    const neighbor = full.nodes.find((node) => node.path === "src/2/index.ts")!;
+    expect(focused.nodes.map((node) => node.id).sort()).toEqual([selected.id, neighbor.id].sort());
+    expect(focused.edges).toHaveLength(3);
+    expect(focused.edges.some((edge) => edge.sourceFileId === edge.targetFileId)).toBe(true);
+    expect(focused.nodes.find((node) => node.id === selected.id)?.group).toBe("selected");
+    expect(focused.nodes.find((node) => node.id === neighbor.id)?.group).toBe("incoming and outgoing");
+  });
+
+  it("keeps disconnected files in the full view and reports an empty focused neighborhood safely", () => {
+    const full = layoutDependencyGraph(makeGraph());
+    expect(full.nodes.some((node) => node.path === "lib/alone.ts")).toBe(true);
+    const focused = layoutFocusedDependencies(full, full.nodes.find((node) => node.path === "lib/alone.ts")!.id);
+    expect(focused.nodes).toHaveLength(1);
+    expect(focused.edges).toHaveLength(0);
+  });
+
+  it("does not label an edge between different cycle components as a cycle edge", () => {
+    const data = makeGraph();
+    data.graph.cycles.components = [[data.graph.nodes[0].path, data.graph.nodes[1].path], [data.graph.nodes[2].path, data.graph.nodes[3].path]];
+    const crossing = { ...data.graph.edges[0], sourceFileId: data.graph.nodes[1].id, sourcePath: data.graph.nodes[1].path, targetFileId: data.graph.nodes[2].id, targetPath: data.graph.nodes[2].path };
+    data.graph.edges = [crossing];
+    expect(layoutDependencyGraph(data).edges[0].cycle).toBe(false);
+  });
+
+  it("filters by path and optional test-file policy without changing the source graph", () => {
+    const full = layoutDependencyGraph(makeGraph());
+    const filtered = filterGraphLayout(full, "src/1", true);
+    expect(filtered.nodes.map((node) => node.path)).toEqual(["src/1/index.ts"]);
+    expect(filtered.hiddenNodes).toBe(3);
+    expect(filtered.hiddenEdges).toBe(full.edges.length - 1);
+    expect(full.nodes).toHaveLength(4);
+    expect(isTestFilePath("src/x.spec.ts")).toBe(true);
+    expect(isTestFilePath("src/__tests__/x.ts")).toBe(true);
+    expect(isTestFilePath("src/latest.ts")).toBe(false);
+  });
+
+  it("bounds dense graph rendering while retaining every in-bound edge", () => {
+    const data = makeGraph(210);
+    data.graph.edges = Array.from({ length: 600 }, (_, index) => {
+      const from = index % 200, to = (from + 1) % 200;
+      return { sourceFileId: data.graph.nodes[from].id, targetFileId: data.graph.nodes[to].id, sourcePath: data.graph.nodes[from].path, targetPath: data.graph.nodes[to].path, referenceCount: 1, typeOnlyReferenceCount: index % 2, potentiallyRuntimeReferenceCount: index % 2 ? 0 : 1, evidence: [] };
+    });
     const result = layoutDependencyGraph(data);
     expect(result.nodes).toHaveLength(200);
-    expect(result.edges).toHaveLength(0);
+    expect(result.edges).toHaveLength(500);
+    expect(result.width).toBeLessThanOrEqual(1_200);
+    expect(result.height).toBeGreaterThan(0);
   });
-  it("caps rendered edges at the API's default graph bound", () => {
-    const data = graph();
-    data.graph.edges = Array.from({ length: 501 }, () => ({ ...graph().graph.edges[0] }));
-    expect(layoutDependencyGraph(data).edges).toHaveLength(500);
+});
+
+describe("dependency target wording", () => {
+  it("prefers a known local path and reserves unresolved wording for unresolved results", () => {
+    expect(dependencyTargetLabel({ resolutionStatus: "internal", specifier: "./known", targetPath: "src/known.ts" })).toBe("src/known.ts");
+    expect(dependencyTargetLabel({ resolutionStatus: "local", specifier: null, targetPath: "src/local.ts" })).toBe("src/local.ts");
+    expect(dependencyTargetLabel({ resolutionStatus: "unresolved", specifier: "./missing", targetPath: null })).toBe("Unresolved target: ./missing");
   });
 });
