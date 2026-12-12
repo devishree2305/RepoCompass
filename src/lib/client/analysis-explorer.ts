@@ -143,8 +143,12 @@ export async function fetchDependencyGraph(input: { repositoryId: string; snapsh
     const response = await fetcher(`/api/repositories/${encodeURIComponent(input.repositoryId)}/dependency-graph?${query}`, { signal: input.signal, cache: "no-store" });
     if (!response.ok) return safeError(response, "The dependency graph could not be loaded.");
     const payload: unknown = await response.json();
-    if (!isRecord(payload) || !sameUuid(payload.repositoryId, input.repositoryId) || !sameUuid(payload.snapshotId, input.snapshotId) || !sameUuid(payload.analysisRunId, input.analysisRunId) || !isDependencyGraphBody(payload.analysis)) return invalidResponse("Dependency graph data could not be read.");
-    return { ok: true, value: payload.analysis };
+    if (!isRecord(payload) || !isRecord(payload.analysis) ||
+        !sameUuid(payload.analysis.repositoryId, input.repositoryId) ||
+        !sameUuid(payload.analysis.snapshotId, input.snapshotId) ||
+        !sameUuid(payload.analysis.analysisRunId, input.analysisRunId) ||
+        !isDependencyGraphBody(payload.analysis)) return invalidResponse("Dependency graph data could not be read.");
+    return { ok: true, value: payload.analysis as unknown as DependencyGraph };
   } catch { return input.signal.aborted ? cancelled() : networkError("The dependency graph could not be loaded."); }
 }
 
@@ -220,8 +224,9 @@ function isDependencyGraphBody(value: unknown): value is DependencyGraph {
     value.graph.nodes.every((x) => isRecord(x) && isUuid(x.id) && safeRepoPath(x.path) && typeof x.outcome === "string") &&
     Array.isArray(value.graph.edges) && value.graph.edges.length <= 500 && value.graph.edges.every(isGraphEdge) && isRecord(value.graph.cycles) &&
     Array.isArray(value.graph.cycles.components) && value.graph.cycles.components.every((x) => Array.isArray(x) && x.every(safeRepoPath)) &&
+    typeof value.graph.cycles.basis === "string" &&
     typeof value.graph.cycles.analysisCoverageComplete === "boolean" && typeof value.graph.cycles.responseTruncated === "boolean" && typeof value.graph.cycles.absenceIsMeaningful === "boolean" &&
-    isRecord(value.graph.truncation) && typeof value.graph.truncation.truncated === "boolean" && safeInt(value.graph.truncation.nodesOmitted) && safeInt(value.graph.truncation.edgesOmitted);
+    isRecord(value.graph.truncation) && typeof value.graph.truncation.truncated === "boolean" && safeInt(value.graph.truncation.nodesReturned) && safeInt(value.graph.truncation.nodesOmitted) && safeInt(value.graph.truncation.edgesReturned) && safeInt(value.graph.truncation.edgesOmitted);
 }
 function isGraphEdge(value: unknown): boolean {
   return isRecord(value) && isUuid(value.sourceFileId) && isUuid(value.targetFileId) && safeRepoPath(value.sourcePath) && safeRepoPath(value.targetPath) &&
