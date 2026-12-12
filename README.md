@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/devishree2305/RepoCompass/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/devishree2305/RepoCompass/actions/workflows/ci.yml)
 
-RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring successful snapshots with a read-only source viewer. The backend provides GitHub ingestion, bounded in-process indexing and analysis workers, and snapshot-pinned repository/file APIs. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest dependency resolution, versioned PostgreSQL persistence, and automatic analysis. M6.5 adds read-only analysis status, symbol, file-dependency, and bounded dependency-graph APIs. The analysis UI, search, and AI explanations remain planned.
+RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring successful snapshots with a read-only source viewer. The backend provides GitHub ingestion, bounded in-process indexing and analysis workers, and snapshot-pinned repository/file APIs. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest dependency resolution, versioned PostgreSQL persistence, and automatic analysis. M6.5 provides read-only analysis APIs; M6.6 adds an analysis workspace for run coverage, symbols, file dependencies, and a bounded dependency graph. Repository-wide search and AI explanations remain planned.
 
 ## Requirements
 
@@ -118,6 +118,12 @@ GET /api/repositories/123e4567-e89b-12d3-a456-426614174000/analysis?snapshotId=1
 ```
 
 For symbols/dependencies/graphs, first choose an `analysisRunId` from this response and pass it with the same `snapshotId`. A symbols page resembles `{"repositoryId":"…","snapshotId":"…","analysisRunId":"…","items":[{"id":"…","file":{"id":"…","path":"src/index.ts"},"name":"start","kind":"function","parent":null,"export":{"default":false},"range":{"start":{"offset":0,"line":1,"column":1},"end":{"offset":24,"line":1,"column":25}}}],"nextCursor":null}`. Graph results include `nodes`, deduplicated `edges`, `cycles` with `basis`/coverage fields, and `truncation` returned/omitted counts.
+
+## Static analysis explorer (M6.6)
+
+The snapshot explorer includes a static-analysis workspace. It polls analysis status for the selected successful snapshot, separates active analysis from the recommended published run, and displays coverage, skipped files, symbols, and dependency references. Symbol selection highlights the parser's UTF-16 source range. Incoming/outgoing references identify resolution and type-only status; internal files can be opened in the same pinned snapshot. A bounded SVG view visualizes the API-provided file graph and has a keyboard-accessible file/edge list alternative. Graph edges are recorded references, not runtime execution order. Partial coverage is shown explicitly; absence of displayed cycles is not evidence that a repository is cycle-free.
+
+All analysis reads explicitly use the explorer's `snapshotId` and selected `analysisRunId`; changing the successful snapshot resets analysis view state. Repository strings and source text remain rendered as text. No graph library or additional runtime dependency was introduced. M6.6 automated validation and the pending manual browser checklist are tracked in `docs/EVIDENCE_PACK.md`.
 
 ## Continuous integration
 
