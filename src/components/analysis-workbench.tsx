@@ -11,6 +11,7 @@ import type { FileNode } from "../lib/client/file-explorer";
 import { startAnalysisMonitor } from "../lib/client/analysis-monitor";
 import { dependencyTargetLabel } from "../lib/client/analysis-graph";
 import { isRepeatedAnalysisCursor, mergeUniqueById } from "../lib/client/analysis-pagination";
+import { emptyGraphRequestState, resetCursorHistory, shouldAutoLoadGraph } from "./analysis-workbench-state";
 
 const DependencyGraphCanvas = dynamic(
   () => import("./dependency-graph-canvas").then((module) => module.DependencyGraphCanvas),
@@ -45,6 +46,7 @@ export function AnalysisWorkbench({ repositoryId, snapshotId, selectedFile, grap
   const symbolRequest = useRef<AbortController | null>(null);
   const dependencyRequest = useRef<AbortController | null>(null);
   const graphRequest = useRef<AbortController | null>(null);
+  const graphAttemptedScope = useRef<string | null>(null);
   const symbolCursors = useRef(new Set<string>());
   const dependencyCursors = useRef(new Set<string>());
 
@@ -58,10 +60,12 @@ export function AnalysisWorkbench({ repositoryId, snapshotId, selectedFile, grap
   }, [repositoryId, snapshotId, statusRetry]);
 
   const run = useMemo(() => selectPublishedRun(status, runOverride), [status, runOverride]);
+  const graphScope = snapshotId && run ? `${repositoryId}:${snapshotId}:${run.id}` : null;
   // Clear only data whose API scope is no longer current.
   useEffect(() => {
+    const reset = emptyGraphRequestState();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setGraph(null); setGraphLoading(false); setGraphError(""); graphRequest.current?.abort();
+    setGraph(reset.graph); setGraphLoading(reset.loading); setGraphError(reset.error); graphAttemptedScope.current = null; graphRequest.current?.abort();
     setRunOverride(null);
   }, [snapshotId]);
   useEffect(() => {
@@ -72,14 +76,16 @@ export function AnalysisWorkbench({ repositoryId, snapshotId, selectedFile, grap
     symbolRequest.current?.abort(); dependencyRequest.current?.abort();
   }, [snapshotId, run?.id, selectedFile?.fileId]);
   useEffect(() => {
+    const reset = emptyGraphRequestState();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setGraph(null); setGraphError(""); graphRequest.current?.abort();
+    setGraph(reset.graph); setGraphLoading(reset.loading); setGraphError(reset.error); graphAttemptedScope.current = null; graphRequest.current?.abort();
   }, [run?.id]);
   useEffect(() => { onHighlightSymbol(null); }, [snapshotId, run?.id, onHighlightSymbol]);
   useEffect(() => () => { symbolRequest.current?.abort(); dependencyRequest.current?.abort(); graphRequest.current?.abort(); }, []);
 
   const loadSymbols = useCallback(async (cursor: string | null = null) => {
     if (!snapshotId || !run || !selectedFile) return;
+    if (cursor === null) resetCursorHistory(symbolCursors.current);
     if (cursor && symbolCursors.current.has(cursor)) { setSymbolCursor(null); setSymbolError("Symbol pagination stopped because the server repeated a cursor."); return; }
     if (cursor) symbolCursors.current.add(cursor);
     symbolRequest.current?.abort(); const ctrl = new AbortController(); symbolRequest.current = ctrl; setSymbolError(""); setSymbolsLoading(true);
@@ -95,6 +101,7 @@ export function AnalysisWorkbench({ repositoryId, snapshotId, selectedFile, grap
 
   const loadDependencies = useCallback(async (cursor: string | null = null) => {
     if (!snapshotId || !run || !selectedFile) return;
+    if (cursor === null) resetCursorHistory(dependencyCursors.current);
     if (cursor && dependencyCursors.current.has(cursor)) { setDependencyCursor(null); setDependencyError("Dependency pagination stopped because the server repeated a cursor."); return; }
     if (cursor) dependencyCursors.current.add(cursor);
     dependencyRequest.current?.abort(); const ctrl = new AbortController(); dependencyRequest.current = ctrl; setDependencyError(""); setDependenciesLoading(true);
@@ -110,6 +117,8 @@ export function AnalysisWorkbench({ repositoryId, snapshotId, selectedFile, grap
 
   const loadGraph = useCallback(async () => {
     if (!snapshotId || !run) return;
+    const scope = `${repositoryId}:${snapshotId}:${run.id}`;
+    graphAttemptedScope.current = scope;
     setGraphError(""); graphRequest.current?.abort();
     const ctrl = new AbortController(); graphRequest.current = ctrl; setGraphLoading(true);
     const result = await fetchDependencyGraph({ repositoryId, snapshotId, analysisRunId: run.id, signal: ctrl.signal });
@@ -123,8 +132,9 @@ export function AnalysisWorkbench({ repositoryId, snapshotId, selectedFile, grap
   useEffect(() => { if (!graphOnly && tab === "symbols" && selectedFile && run) void loadSymbols(); }, [graphOnly, tab, selectedFile, run, loadSymbols]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (!graphOnly && tab === "dependencies" && selectedFile && run) void loadDependencies(); }, [graphOnly, tab, direction, selectedFile, run, loadDependencies]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { if (graphOnly && !graph && !graphLoading && run) void loadGraph(); }, [graphOnly, run, snapshotId, graph, graphLoading, loadGraph]);
+  useEffect(() => {
+    if (graphOnly && shouldAutoLoadGraph({ scope: graphScope, attemptedScope: graphAttemptedScope.current, hasGraph: graph !== null, loading: graphLoading, error: graphError })) void loadGraph();
+  }, [graphOnly, graphScope, graph, graphLoading, graphError, loadGraph]);
 
   return <section className={`analysis-workbench ${graphOnly ? "analysis-workbench-graph" : ""}`} aria-label={graphOnly ? "Dependency explorer" : "Static analysis details"}>
     <header className="analysis-overview"><div><p className="eyebrow">{graphOnly ? "Repository dependency map" : "Static analysis"}</p><h2>{status ? formatAnalysisState(status.state) : statusError ? "Unavailable" : snapshotId ? "Loading analysis…" : "No snapshot selected"}</h2></div>
@@ -138,7 +148,7 @@ export function AnalysisWorkbench({ repositoryId, snapshotId, selectedFile, grap
     {status?.state === "failed" && status.currentRun?.failure && <p role="alert">{status.currentRun.failure.message}</p>}
     {!run && status && <p role="status">{status.state === "not_started" ? "Analysis has not started for this snapshot." : "No published analysis run is available yet."}</p>}
     {graphOnly ? <>
-      {graphError && <p role="alert" className="graph-error">{graphError} <button className="text-button" type="button" onClick={() => void loadGraph()}>Retry graph</button></p>}
+      {graphError && <p role="alert" className="graph-error">{graphError} <button className="text-button" type="button" onClick={() => { graphAttemptedScope.current = null; void loadGraph(); }}>Retry graph</button></p>}
       {graphLoading && !graph && <div className="graph-loading-placeholder" role="status">Loading dependency map…</div>}
       {graph && <DependencyGraphCanvas key={`${repositoryId}:${snapshotId}:${run?.id}`} graph={graph} selectedFileId={graphSelectedFileId === undefined ? selectedFile?.fileId ?? null : graphSelectedFileId} onSelectFile={onSelectGraphFile ?? (() => undefined)} onOpenFile={onOpenFile} />}
     </> : <>
