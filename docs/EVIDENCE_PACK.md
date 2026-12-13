@@ -541,3 +541,5 @@ The GitHub Actions CI foundation is implemented and its first hosted run succeed
 - Deployment result:
 - Automation result:
 - Key lessons and next steps:
+
+Model usage methodology and recovered aggregate December execution metadata, with intended configuration distinguished from execution, are documented in [MODEL_USAGE.md](MODEL_USAGE.md).
