@@ -122,4 +122,13 @@ The application scaffold, PostgreSQL connectivity, and initial migration are pre
 
 Available package scripts in `package.json` are `npm run dev`, `npm run build`, `npm start`, `npm run lint`, `npm test`, `npm run test:watch`, `npm run test:integration`, and `npm run typecheck`. The default `npm test` suite is database-free. Run the opt-in PostgreSQL suite only against a separately provisioned and migrated `repocompass_test` database as described in `db/migrations/README.md`.
 
-The GitHub URL parser/API client, transactional repository/job persistence, in-process indexing and analysis worker, ingestion/status APIs, snapshot-pinned file APIs, repository shell/dashboard, and snapshot-pinned file explorer/source viewer are implemented. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest resolution, dependency graph summaries, versioned persistence, and internal worker integration; M6.5 provides snapshot/run-pinned analysis status, symbols, dependencies, and bounded graph read APIs. The analysis UI, search, and AI explanations remain planned. Local development does not require Redis, BullMQ, pgvector, or an AI-provider key. Run the worker on a persistent Node.js runtime, not a serverless runtime that may terminate background work.
+The GitHub URL parser/API client, transactional repository/job persistence, in-process indexing and analysis worker, ingestion/status APIs, snapshot-pinned file APIs, repository shell/dashboard, and snapshot-pinned file explorer/source viewer are implemented. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest resolution, dependency graph summaries, versioned persistence, and internal worker integration; M6.5 provides snapshot/run-pinned analysis status, symbols, dependencies, and bounded graph read APIs. M6.6 delivered the analysis UI. Search and AI explanations remain planned. Local development does not require Redis, BullMQ, pgvector, or an AI-provider key. Run the worker on a persistent Node.js runtime, not a serverless runtime that may terminate background work.
+
+## Repository search milestones
+
+M7.1 completed architecture and feasibility planning. The owner approved the design with the refinements recorded in the [search contract](REPOSITORY_SEARCH.md). Implementation remains planned.
+
+- M7.2: scoped path and published-symbol queries, ranking, cursor and isolation tests.
+- M7.3: stored-source hits and evidence, driver cleanup tests, authorized PostgreSQL matching and pre-UI benchmark gate.
+- M7.4: accessible explorer search and pinned result navigation after the gate.
+- M7.5: final regression, repeated-page and concurrency measurements, browser validation and delivery review.
