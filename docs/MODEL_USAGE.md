@@ -100,3 +100,31 @@ The project owner can provide the missing task-specific selections if those reco
 | Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
 |---|---|---|---|---|---|---|
 |  |  |  |  |  |  |  |
+
+## Verified runtime evidence — December 13, 2026
+
+The project owner inspected the latest 15 `turn_context` records from the local Codex session. The following timestamps are in UTC.
+
+| Runtime model | Reasoning effort | Verified timestamps (UTC) | Records |
+|---|---|---|---:|
+| `gpt-6-luna` | `low` | 11:47:22.112, 11:48:33.973, 11:49:33.082 | 3 |
+| `gpt-6.2-astra` | `high` | 11:57:35.001, 12:06:12.268, 12:10:55.063, 12:14:24.625 | 4 |
+| `gpt-6.1-terra` | `medium` | 16:37:45.021, 16:38:52.511 | 2 |
+| `gpt-6-luna` | `low` | 16:44:29.286, 16:44:57.463 | 2 |
+| `gpt-6.1-terra` | `medium` | 16:52:31.071, 16:53:44.774, 16:56:02.028, 17:00:00.851 | 4 |
+
+These 15 records comprise six Terra/Medium, five Luna/Low and four Astra/High turns. They are runtime records, not counts of unique tasks, token consumption or execution cost.
+
+The Astra records support the observed architecture and evidence-review period, while the Terra records support the M7.2 implementation period. Exact individual turn-to-task attribution is not established for every record.
+
+This extraction is supplementary to the earlier December aggregate evidence and must not be added to historical counts without checking for overlap.
+
+## M7.2 usage records
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+|---|---|---|---|---|---|---|
+| 2026-12-13 / M7.2 implementation and hardening | Build, Test, Review, Document | GPT-6.1 Terra / Medium, owner-selected and supported by six verified runtime records listed above. | Medium was selected for implementing an approved search architecture, targeted transaction hardening, regression testing and bounded SQL changes while conserving usage allowance. | Repository inspection, parameterized SQL implementation, deadline and transaction safety improvements, regression testing, integration fixture authoring, offline validation and isolated production build. | 512 default tests across 49 files passed. Lint, typecheck, production build and diff checks passed. The owner separately verified the final PostgreSQL result of 22/22 across two files in 2.54 seconds. | M7.2 implementation requests, verified runtime metadata, search source and tests, owner-run PostgreSQL output and Evidence Pack. |
+| 2026-12-13 / M7.2 fixture correction | Review, Test | GPT-6 Luna / Light, owner-selected. Luna/Low runtime records were observed during this development period; exact task-to-turn mapping is not established. | Low was selected for a narrowly scoped fixture normalization correction rather than a broader implementation review. | Fixture inspection, reuse of the existing production file classifier, focused regression validation and type checking. | The initial owner-run PostgreSQL result was 21/22. Following the fixture correction, the owner reported 22/22 in 2.61 seconds. Subsequent implementation changes were validated separately. | Initial integration failure, fixture correction report and owner-run integration results. |
+| 2026-12-13 / M7.2 documentation and delivery preparation | Review, Document | GPT-6 Luna / Light, owner-selected; separate runtime verification for this task is pending. | Low was selected for routine evidence reconciliation and delivery preparation after implementation validation. | Documentation reconciliation and Markdown correction attempts. | External ChatGPT-assisted review identified remaining documentation inconsistencies. The owner proceeded with manual documentation correction and scoped Git staging. Commit and push remain pending at this checkpoint. | Documentation correction requests, staged diff review, final integration output and Evidence Pack. |
+
+The external ChatGPT-assisted review and owner-executed PostgreSQL and Git operations are recorded separately from Codex-executed work. No Codex capability or successful delivery is attributed without supporting evidence.

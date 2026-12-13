@@ -126,9 +126,13 @@ The GitHub URL parser/API client, transactional repository/job persistence, in-p
 
 ## Repository search milestones
 
-M7.1 completed architecture and feasibility planning. The owner approved the design with the refinements recorded in the [search contract](REPOSITORY_SEARCH.md). Implementation remains planned.
+M7.1 completed architecture and feasibility planning. M7.2 path and symbol search is implemented in the pending branch and remains under validation; M7.3–M7.5 remain planned. See the [search contract](REPOSITORY_SEARCH.md).
 
-- M7.2: scoped path and published-symbol queries, ranking, cursor and isolation tests.
+- M7.2 — **Completed:** scoped path and published-symbol queries, deterministic ranking and keyset cursors, strict scope checks, bounded results, coverage metadata, and API tests. Owner verified 22/22 PostgreSQL tests across two files in 2.54 seconds on December 13, 2026.
 - M7.3: stored-source hits and evidence, driver cleanup tests, authorized PostgreSQL matching and pre-UI benchmark gate.
 - M7.4: accessible explorer search and pinned result navigation after the gate.
 - M7.5: final regression, repeated-page and concurrency measurements, browser validation and delivery review.
+
+## M7.2 completed
+
+Codex validation: 512 tests across 49 files, lint, typecheck, `git diff --check`, and normal production build in an isolated copy without local environment files. Owner-run PostgreSQL validation on December 13, 2026: 13/13 indexing lifecycle tests and 9/9 analysis persistence tests passed (22/22 total, two files, 2.54 seconds), after the fixture normalization correction and latest query/fixture changes. Same-path/same-position UUID tie-break coverage remains a test limitation. M7.3 performance measurement remains unrun and requires owner authorization; source search and UI remain future milestones.

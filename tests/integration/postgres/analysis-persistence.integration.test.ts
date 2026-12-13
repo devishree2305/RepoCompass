@@ -20,6 +20,9 @@ import { acquireIndexingWorkerLock, INDEXING_WORKER_LOCK_KEY } from "../../../sr
 import { processClaimedAnalysisRun, type AnalysisWorkerDependencies } from "../../../src/lib/analysis/worker";
 import { analyzeSnapshotFiles } from "../../../src/lib/analysis/repository-analysis";
 import { decodeAnalysisCursor, getAnalysisStatus, getAnalysisSymbols, getFileDependencies, getDependencyGraph } from "../../../src/lib/analysis/read-api";
+import { search } from "../../../src/lib/search/service";
+import { cursorFor, parseSearch } from "../../../src/lib/search/params";
+import { classifyRepositoryFile } from "../../../src/lib/indexing/file-selection";
 import parserCore from "../../../src/lib/analysis/typescript-parser-core.cjs";
 import type { AnalysisReferenceInput } from "../../../src/lib/analysis/persistence";
 import type { ParseSummary } from "../../../src/lib/analysis/types";
@@ -62,10 +65,10 @@ async function fixtureSnapshot(filePaths: string[]): Promise<{ repositoryId: str
   const fileIds = new Map<string, string>();
   for (const path of filePaths) {
     const fileId = randomUUID(); fileIds.set(path, fileId);
-    const extension = path.split(".").pop();
+    const { extension } = classifyRepositoryFile(path);
     await db().query(
       `INSERT INTO repository_files (id,indexing_job_id,path,extension,file_type,language,size_bytes)
-       VALUES ($1,$2,$3,$4,'source','TypeScript',0)`, [fileId, snapshotId, path, extension ? `.${extension}` : null],
+       VALUES ($1,$2,$3,$4,'source','TypeScript',0)`, [fileId, snapshotId, path, extension],
     );
   }
   return { repositoryId, snapshotId, fileIds };
@@ -87,6 +90,37 @@ function internalRef(parse: ParseSummary, targetFileId: string): AnalysisReferen
 }
 
 describe("analysis persistence PostgreSQL integration", () => {
+  it("orders literal path tiers, filters directories and rejects inaccessible snapshots", async () => {
+    const paths = ["base", "src/Base", "base-extra", "base/child", "z/subbase", "src/a%_界.ts", "src2/a%_界.ts"];
+    const f = await fixtureSnapshot(paths);
+    const lookup = async (q: string, extra = "", repositoryId = f.repositoryId) => {
+      const url = new URL("http://localhost/search?mode=path&snapshotId=" + f.snapshotId + "&q=" + encodeURIComponent(q) + extra);
+      return search(parseSearch(repositoryId,url)!, new AbortController().signal, () => db().connect());
+    };
+    const found: string[] = [];
+    let cursor = "";
+    let terminated = false;
+    for (let i=0; i<6; i++) {
+      const res = await lookup("bAsE","&limit=1"+cursor);
+      expect(res.status).toBe(200);
+      const page=await res.json();
+      found.push(...page.items.map((item: {path:string}) => item.path));
+      if (!page.nextCursor) { terminated = true; break; }
+      cursor="&cursor="+page.nextCursor;
+    }
+    expect(found).toEqual(paths.slice(0,5));
+    expect(terminated).toBe(true);
+    expect(new Set(found).size).toBe(found.length);
+    expect((await (await lookup("src/Base")).json()).items).toMatchObject([{path:"src/Base"}]);
+    expect((await (await lookup("%_界","&directory=src&language=TypeScript")).json()).items).toMatchObject([{path:paths[5]}]);
+    const cursorScope = parseSearch(f.repositoryId,new URL("http://localhost/search?mode=path&snapshotId="+f.snapshotId+"&q=base"))!;
+    expect((await lookup("base","&cursor="+cursorFor(cursorScope,randomUUID()))).status).toBe(400);
+    expect((await lookup("base","",randomUUID())).status).toBe(404);
+    for (const state of ["failed","queued"]) {
+      await db().query("UPDATE indexing_jobs SET status=$1, started_at=CASE WHEN $1='queued' THEN NULL ELSE started_at END, finished_at=CASE WHEN $1='queued' THEN NULL ELSE finished_at END, error_code=CASE WHEN $1='failed' THEN 'test_error' ELSE NULL END WHERE id=$2",[state,f.snapshotId]);
+      expect((await lookup("base")).status).toBe(404);
+    }
+  });
   it("reads only a published run and provides stable symbols, references, and bounded graph data", async () => {
     const fixture = await fixtureSnapshot(["src/main.ts", "src/target.ts"]);
     const created = await createAnalysisRun({ repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, pipelineVersion: "read-api-integration", parserVersion: "5.9.3", filesTotal: 2 }, { pool: db() });
@@ -108,6 +142,27 @@ describe("analysis persistence PostgreSQL integration", () => {
     expect(status).toMatchObject({ kind: "ok", value: { state: "queued", runCount: 2, runsTruncated: false, recommendedPublishedRunId: created.value.run.id } });
     expect(status.kind === "ok" && status.value.runs).toEqual(expect.arrayContaining([expect.objectContaining({ id: created.value.run.id, status: "succeeded" }), expect.objectContaining({ id: newer.value.run.id, status: "queued" })]));
     expect(await getAnalysisSymbols({ scope: { repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, analysisRunId: newer.value.run.id }, fileId: null, limit: 20, cursor: null }, { pool: db() })).toEqual({ kind: "not_found" });
+    const findSymbol = async (runId: string, q: string) => {
+      const url = new URL("http://localhost/search?mode=symbol&limit=1&snapshotId="+fixture.snapshotId+"&analysisRunId="+runId+"&q="+encodeURIComponent(q));
+      return search(parseSearch(fixture.repositoryId,url)!, new AbortController().signal, () => db().connect());
+    };
+    for (const q of ["VALUE","Va","alu"]) {
+      const page=await (await findSymbol(created.value.run.id,q)).json();
+      expect(page).toMatchObject({analysisRunId:created.value.run.id,items:[{path:"src/main.ts",name:"value",range}]});
+      expect(page.nextCursor).toBeTruthy();
+    }
+    const symbolFirst = await (await findSymbol(created.value.run.id,"value")).json();
+    const nextUrl = new URL("http://localhost/search?mode=symbol&limit=1&snapshotId="+fixture.snapshotId+"&analysisRunId="+created.value.run.id+"&q=value&cursor="+symbolFirst.nextCursor);
+    const symbolSecond = await (await search(parseSearch(fixture.repositoryId,nextUrl)!,new AbortController().signal,() => db().connect())).json();
+    expect(symbolSecond.items).toMatchObject([{path:"src/target.ts",name:"value"}]);
+    expect(symbolSecond.nextCursor).toBeNull();
+    expect(symbolSecond.items[0].symbolId).not.toBe(symbolFirst.items[0].symbolId);
+    const foreign = await fixtureSnapshot(["src/foreign.ts"]);
+    const foreignUrl = new URL("http://localhost/search?mode=symbol&snapshotId="+foreign.snapshotId+"&analysisRunId="+created.value.run.id+"&q=value");
+    expect((await search(parseSearch(foreign.repositoryId,foreignUrl)!,new AbortController().signal,() => db().connect())).status).toBe(404);
+    foreignUrl.searchParams.set("snapshotId",fixture.snapshotId);
+    expect((await search(parseSearch(foreign.repositoryId,foreignUrl)!,new AbortController().signal,() => db().connect())).status).toBe(404);
+    expect((await findSymbol(newer.value.run.id,"value")).status).toBe(404);
     const first = await getAnalysisSymbols({ scope: { repositoryId: fixture.repositoryId, snapshotId: fixture.snapshotId, analysisRunId: created.value.run.id }, fileId: null, limit: 1, cursor: null }, { pool: db() });
     expect(first.kind).toBe("ok");
     if (first.kind !== "ok" || !first.value.nextCursor) throw new Error("Expected a second symbol page.");
@@ -122,6 +177,9 @@ describe("analysis persistence PostgreSQL integration", () => {
       { pool: db() },
     );
     expect(graph).toMatchObject({ kind: "ok", value: { graph: { nodes: [{ path: "src/main.ts" }, { path: "src/target.ts" }], edges: [{ sourcePath: "src/main.ts", targetPath: "src/target.ts", referenceCount: 1 }], cycles: { basis: "complete_persisted_analysis", absenceIsMeaningful: true } } } });
+    await db().query("UPDATE analysis_runs SET status='partial', coverage_complete=false, coverage_reasons=$2::jsonb WHERE id=$1", [created.value.run.id, JSON.stringify(["unsupported_language", "x".repeat(101)])]);
+    const emptyPartial = await (await findSymbol(created.value.run.id,"no-such-symbol")).json();
+    expect(emptyPartial).toMatchObject({items:[],nextCursor:null,coverage:{status:"partial",complete:false,indexedFiles:2,totalFiles:2,analyzedFiles:2,skippedFiles:0,reasons:["unsupported_language"],reasonsTruncated:true}});
   });
 
   it("reconciles and executes a snapshot-pinned synthetic analysis under the worker advisory lock", async () => {

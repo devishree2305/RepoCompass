@@ -223,3 +223,7 @@ The UI retains a paginated symbol outline, incoming/outgoing reference panels, U
 ## Approved M7 repository search design
 
 The planned read route will use the existing PostgreSQL pool and successful snapshot pins for paths and stored source. Symbols additionally require a published analysis run. Relevance tiers, original path order, declaration offsets and an ID-based cursor anchor provide stable pages. The design bounds search concurrency and SQL work, and uses original UTF-16 source ranges for explorer navigation and future citations. The first authorized source benchmark gates UI work and any index proposal. [M7 design and acceptance criteria](REPOSITORY_SEARCH.md).
+
+## M7.2 path and symbol search — implemented
+
+M7.2 adds bounded, snapshot-pinned path and published-symbol search. Final owner verification on December 13 reported 22/22 PostgreSQL tests across two files in 2.54 seconds. Codex validation passed 512 tests across 49 files, lint, typecheck, diff checks, and an isolated normal production build without local environment files. The M7.3 performance benchmark, source search, and UI remain outstanding. See `REPOSITORY_SEARCH.md` for limits and semantics.
