@@ -2,7 +2,8 @@ import type { PoolClient } from "pg";
 import { getPool } from "../db/pool";
 import { readApiError, readApiJson } from "../api/read-api";
 import { cursorFor, type Search } from "./params";
-import { pageSql, scopeSql } from "./query";
+import { pageSql, scopeSql, sourceScopeSql, SOURCE_FILE_BYTES, SOURCE_PAGE_BYTES } from "./query";
+import { sourceEvidence } from "./source-evidence";
 
 const shared = globalThis as typeof globalThis & { repoCompassSearchSlots?: number };
 const unavailable = () => readApiError(503, "service_unavailable");
@@ -61,21 +62,36 @@ export async function search(s: Search, signal: AbortSignal, connect = () => get
         return result;
       }
       const symbol = s.mode === "symbol";
+      const source = s.mode === "source";
       const pins = [s.repositoryId, s.snapshotId, ...(symbol ? [s.analysisRunId!] : [])];
-      const scope = (await query(scopeSql(symbol), pins)).rows[0];
+      const scope = (await query(source ? sourceScopeSql : scopeSql(symbol), pins)).rows[0];
       let response: Response;
       if (!scope) response = readApiError(404, "not_found");
-      else if (Number(scope.coverage.indexedFiles) > 1000) response = unavailable();
+      else if (Number(scope.coverage.indexedFiles) > 1000 || (source && scope.bounded !== true)) response = unavailable();
       else {
-        const page = (await query(pageSql(s.mode), [s.repositoryId, s.snapshotId, s.analysisRunId,
+        const page = (await query(pageSql(s.mode, s.anchor !== null), [s.repositoryId, s.snapshotId, s.analysisRunId,
           s.q, s.language, s.directory, s.anchor, s.limit + 1])).rows[0];
         if (!page.bounded) response = unavailable();
         else if (!page.valid) response = readApiError(400, "invalid_request");
         else {
           const items = page.items.slice(0, s.limit);
+          if (source) {
+            let bytes = 0;
+            for (const [index, item] of items.entries()) {
+              const { content, ...metadata } = item;
+              if (typeof content !== "string") throw new Error("Missing source text");
+              const size = Buffer.byteLength(content);
+              bytes += size;
+              if (size > SOURCE_FILE_BYTES || bytes > SOURCE_PAGE_BYTES) throw new Error("Source budget exceeded");
+              const evidence = sourceEvidence(content, s.q);
+              if (!evidence) throw new Error("Source match unavailable");
+              items[index] = { ...metadata, ...evidence };
+            }
+          }
           for (;;) {
             const last = items.at(-1);
-            const nextCursor = items.length < page.items.length && last ? cursorFor(s, symbol ? last.symbolId : last.fileId) : null;
+            const nextCursor = (page.hasMore || items.length < page.items.length) && last ?
+              cursorFor(s, symbol ? last.symbolId : last.fileId) : null;
             const body = { repositoryId: s.repositoryId, snapshotId: s.snapshotId, commitSha: scope.commit_sha,
               analysisRunId: s.analysisRunId, mode: s.mode, filters: { language: s.language, directory: s.directory },
               coverage: scope.coverage, items, nextCursor };

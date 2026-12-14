@@ -21,35 +21,131 @@ export function scopeSql(symbol: boolean) {
 }
 
 const fold = (expr: string) => `translate(${expr},'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz') COLLATE "C"`;
-export function pageSql(mode: Search["mode"]) {
-  const symbol = mode === "symbol";
-  const position = (side: "start" | "end") => `jsonb_build_object('offset',s.${side}_offset,'line',s.${side}_line,'column',s.${side}_column)`;
-  const order = 'tier,path COLLATE "C",pos,id';
+export const SOURCE_FILE_BYTES = 256 * 1024;
+export const SOURCE_SNAPSHOT_BYTES = 20 * 1024 * 1024;
+export const SOURCE_PAGE_BYTES = 20 * SOURCE_FILE_BYTES;
+
+export const sourceScopeSql = `WITH snapshot AS (SELECT j.id,j.commit_sha ${snapshot}),
+  sizes AS MATERIALIZED (
+    SELECT f.content IS NOT NULL AS stored, f.size_bytes, octet_length(f.content) AS bytes
+    FROM snapshot j JOIN repository_files f ON f.indexing_job_id=j.id LIMIT 1001
+  ), budget AS (
+    SELECT count(*) AS indexed, count(*) FILTER (WHERE stored) AS stored,
+      coalesce(sum(bytes),0) AS bytes,
+      coalesce(bool_and(size_bytes<=${SOURCE_FILE_BYTES} AND bytes<=${SOURCE_FILE_BYTES}) FILTER (WHERE stored),true) AS files_valid
+    FROM sizes
+  )
+  SELECT j.commit_sha, indexed<=1000 AND files_valid AND bytes<=${SOURCE_SNAPSHOT_BYTES} AS bounded,
+    jsonb_build_object('basis','stored_text','indexedFiles',indexed,'storedTextFiles',stored,
+      'storedTextBytes',bytes) AS coverage
+  FROM snapshot j CROSS JOIN budget`;
+
+const sourceOrder = 'path COLLATE "C",id';
+export const sourcePageSql = `WITH scope AS (SELECT j.id ${snapshot}),
+  matches AS MATERIALIZED (
+    SELECT f.id,f.path FROM scope j JOIN repository_files f ON f.indexing_job_id=j.id
+    WHERE $3::uuid IS NULL AND f.content IS NOT NULL
+      AND ($5::text IS NULL OR f.language COLLATE "C"=$5)
+      AND ($6::text IS NULL OR starts_with(f.path COLLATE "C",$6 || '/'))
+      AND strpos(f.content COLLATE "C",$4::text)>0
+  ), anchor AS (SELECT * FROM matches WHERE id=$7::uuid),
+  page AS MATERIALIZED (
+    SELECT * FROM matches WHERE $7::uuid IS NULL OR
+      (${sourceOrder}) > (SELECT ${sourceOrder} FROM anchor)
+    ORDER BY ${sourceOrder} LIMIT $8::integer
+  ), emitted AS MATERIALIZED (SELECT * FROM page ORDER BY ${sourceOrder} LIMIT ($8::integer - 1))
+  SELECT true AS bounded, ($7::uuid IS NULL OR EXISTS(SELECT FROM anchor)) AS valid,
+    (SELECT count(*) FROM page) > ($8::integer - 1) AS "hasMore",
+    coalesce((SELECT jsonb_agg(jsonb_build_object(
+      'fileId',f.id,'path',f.path,'language',f.language,'fileType',f.file_type,
+      'extension',f.extension,'sizeBytes',f.size_bytes,'isEntryPoint',f.is_entry_point,
+      'content',f.content) ORDER BY e.path COLLATE "C",e.id)
+      FROM emitted e JOIN repository_files f ON f.id=e.id
+      JOIN scope j ON f.indexing_job_id=j.id),'[]'::jsonb) AS items`;
+
+const rankedOrder = 'tier,path COLLATE "C",pos,id';
+const position = (side: "start" | "end") => `jsonb_build_object('offset',s.${side}_offset,'line',s.${side}_line,'column',s.${side}_column)`;
+
+function symbolPageSql(hasAnchor: boolean) {
+  const rankedStorage = hasAnchor ? "MATERIALIZED" : "NOT MATERIALIZED";
+  const anchor = hasAnchor ? `anchor AS (SELECT * FROM ranked WHERE id=$7::uuid),` : "";
+  const seek = hasAnchor ? `(${rankedOrder}) > (SELECT ${rankedOrder} FROM anchor)` : "$7::uuid IS NULL";
+  const valid = hasAnchor ? "EXISTS(SELECT FROM anchor)" : "$7::uuid IS NULL";
+  return `WITH scope AS MATERIALIZED (
+    SELECT j.id AS snapshot_id,r.id AS run_id FROM (SELECT j.* ${snapshot}) j ${run}
+  ), budget AS MATERIALIZED (
+    SELECT count(*)<=20000 AS bounded FROM (
+      SELECT 1 FROM analysis_symbols s
+      WHERE s.run_id=$3::uuid AND s.snapshot_id=$2::uuid AND EXISTS (SELECT FROM scope)
+      LIMIT 20001
+    ) AS counted
+  ), scored AS NOT MATERIALIZED (
+    SELECT s.id,s.file_id,s.start_offset AS pos,
+      strpos(${fold("s.name")},${fold("$4::text")}) AS match_at,
+      char_length(s.name) AS name_length
+    FROM analysis_symbols s
+    WHERE s.run_id=$3::uuid AND s.snapshot_id=$2::uuid
+      AND (SELECT bounded FROM budget) AND EXISTS (SELECT FROM scope)
+    OFFSET 0
+  ), ranked AS ${rankedStorage} (
+    SELECT h.id,h.file_id,h.pos,f.path,CASE
+      WHEN h.match_at=1 AND h.name_length=char_length($4::text) THEN 1
+      WHEN h.match_at=1 THEN 3 ELSE 5 END AS tier
+    FROM scored h
+    JOIN repository_files f ON f.id=h.file_id AND f.indexing_job_id=$2::uuid
+    WHERE ($5::text IS NULL OR f.language COLLATE "C"=$5)
+      AND ($6::text IS NULL OR starts_with(f.path COLLATE "C",$6 || '/'))
+      AND h.match_at>0
+  ), ${anchor}
+  page AS MATERIALIZED (
+    SELECT * FROM ranked WHERE ${seek}
+    ORDER BY ${rankedOrder} LIMIT $8::integer
+  )
+  SELECT bounded, (${valid}) AS valid,
+    coalesce((SELECT jsonb_agg(jsonb_build_object(
+      'fileId',f.id,'path',f.path,'language',f.language,'fileType',f.file_type,
+      'extension',f.extension,'sizeBytes',f.size_bytes,'isEntryPoint',f.is_entry_point,
+      'symbolId',s.id,'name',s.name,'kind',s.kind,
+      'range',jsonb_build_object('start',${position("start")},'end',${position("end")}))
+      ORDER BY p.tier,p.path COLLATE "C",p.pos,p.id)
+      FROM page p JOIN analysis_symbols s ON s.id=p.id AND s.run_id=$3::uuid
+        AND s.snapshot_id=$2::uuid AND s.file_id=p.file_id
+      JOIN repository_files f ON f.id=p.file_id AND f.indexing_job_id=$2::uuid),'[]'::jsonb) AS items
+  FROM budget`;
+}
+
+// OFFSET 0 keeps PostgreSQL from inlining and evaluating the match expression
+// separately for filtering and ranking. First pages need no stored ranked set.
+const symbolFirstPage = symbolPageSql(false);
+const symbolNextPage = symbolPageSql(true);
+
+export function pageSql(mode: Search["mode"], hasAnchor = false) {
+  if (mode === "source") return sourcePageSql;
+  if (mode === "symbol") return hasAnchor ? symbolNextPage : symbolFirstPage;
+  const order = rankedOrder;
   return `WITH scope AS (SELECT j.* ${snapshot}),
     candidates AS MATERIALIZED (
-      SELECT f.path, f.language, ${symbol ? "s.id,s.start_offset" : "f.id,0"} AS pos,
-      ${fold(symbol ? 's.name' : "split_part(f.path,'/',-1)")} AS name_key,
+      SELECT f.path, f.language, f.id,0 AS pos,
+      ${fold("split_part(f.path,'/',-1)")} AS name_key,
       ${fold("f.path")} AS path_key, ${fold("$4::text")} AS needle,
       jsonb_build_object('fileId',f.id,'path',f.path,'language',f.language,'fileType',f.file_type,
-        'extension',f.extension,'sizeBytes',f.size_bytes,'isEntryPoint',f.is_entry_point)
-      ${symbol ? `|| jsonb_build_object('symbolId',s.id,'name',s.name,'kind',s.kind,
-        'range',jsonb_build_object('start',${position("start")},'end',${position("end")}))` : ""} AS item
+        'extension',f.extension,'sizeBytes',f.size_bytes,'isEntryPoint',f.is_entry_point) AS item
       FROM scope j JOIN repository_files f ON f.indexing_job_id=j.id
-      ${symbol ? run + " JOIN analysis_symbols s ON s.run_id=r.id AND s.snapshot_id=j.id AND s.file_id=f.id" : "WHERE $3::uuid IS NULL"}
-      LIMIT ${symbol ? 20001 : 1001}
+      WHERE $3::uuid IS NULL
+      LIMIT 1001
     ), ranked AS (
       SELECT *, CASE WHEN name_key=needle THEN 1
-        ${symbol ? "" : "WHEN path_key=needle THEN 2"}
+        WHEN path_key=needle THEN 2
         WHEN starts_with(name_key,needle) THEN 3
-        ${symbol ? "" : "WHEN starts_with(path_key,needle) THEN 4"}
+        WHEN starts_with(path_key,needle) THEN 4
         ELSE 5 END AS tier FROM candidates
       WHERE ($5::text IS NULL OR language COLLATE "C"=$5)
         AND ($6::text IS NULL OR starts_with(path COLLATE "C",$6 || '/'))
-        AND strpos(${symbol ? "name_key" : "path_key"},needle)>0
+        AND strpos(path_key,needle)>0
     ), anchor AS (SELECT * FROM ranked WHERE id=$7::uuid),
     page AS (SELECT * FROM ranked WHERE $7::uuid IS NULL OR
       (${order}) > (SELECT ${order} FROM anchor) ORDER BY ${order} LIMIT $8::integer)
-    SELECT (SELECT count(*) FROM candidates) <= ${symbol ? 20000 : 1000} AS bounded,
+    SELECT (SELECT count(*) FROM candidates) <= 1000 AS bounded,
       ($7::uuid IS NULL OR EXISTS(SELECT FROM anchor)) AS valid,
       COALESCE((SELECT jsonb_agg(item ORDER BY ${order}) FROM page),'[]'::jsonb) AS items`;
 }

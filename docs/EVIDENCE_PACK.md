@@ -41,7 +41,8 @@ One summary row per calendar day, based on dated lifecycle evidence and availabl
 | 2026-12-10 | Analysis persistence, worker, and CI | Investigated PostgreSQL fixture/type failures, completed versioned analysis persistence and worker integration, and established hosted CI. | Build, Test, Review, Document, Ship, Automate | Stages 3–8; M6.3/M6.4 and CI records. |
 | 2026-12-11 | Analysis read APIs and optional GitHub authentication | Implemented and validated snapshot-pinned analysis APIs and optional server-side GitHub authentication; recorded user-run database/API outcomes separately. | Plan, Build, Test, Review, Document, Ship | Stages 2–7; M6.5/M6.5.1 records and PRs #1–2. |
 | 2026-12-12 | Analysis explorer and graph redesign | Built a graph-focused analysis explorer, corrected response and request-state defects, and merged M6.6 through PR #3 with hosted CI evidence. | Build, Test, Review, Document, Ship | Stages 3–7; PR #3 and its review/CI records. |
-| 2026-12-13 | M6.7 review, M7.1 planning and M7.2 implementation | Reviewed analysis hardening, reconciled model attribution and lifecycle evidence, designed and implemented path/symbol search, corrected fixtures and transaction cleanup, and completed M7.2 validation. Git delivery remains pending. | Understand, Plan, Build, Test, Review, Document, Ship | Lifecycle records below, PR #4, model history, owner-run PostgreSQL results and [search design](REPOSITORY_SEARCH.md). |
+| 2026-12-13 | M6.7 review and M7.1–M7.3 search | Reviewed analysis hardening, reconciled model and lifecycle evidence, designed search, validated and shipped M7.2, then implemented stored-text search and prepared the M7.3 benchmark. | Understand, Plan, Build, Test, Review, Document, Ship | PR #4, owner-run M7.2 PostgreSQL results, commits `dda5dd3` and `fb785df`, and [search design](REPOSITORY_SEARCH.md). |
+| 2026-12-14 | M7.3 performance remediation, skill creation and final acceptance | Reviewed failed benchmarks and plans, corrected query and diagnostics, created and invoked an independent review skill, and recorded the owner's passing acceptance. Git delivery is pending. | Build, Test, Review, Document | Stages 3–6 and [benchmark measurements](REPOSITORY_SEARCH.md). |
 
 ## Stage 1 — Understand
 
@@ -159,6 +160,16 @@ Focused regression tests passed 29/29 across six files before the graph-contract
 For the professional graph redesign, source inspection confirmed the prior directory-lane SVG still became unreadable at repository scale and remained below the source panel. The graph now opens as its own workspace, using a collapsible snapshot file tree, compact run statistics, React Flow file cards and routed edges, Dagre dependency layout, selected-file context/dependency details, full and focused views, local filters, minimap, pan/zoom/fit/reset and expanded canvas controls. Full paths, edge direction/type/cycle metadata, response truncation, and incomplete coverage remain visible via the canvas and accessible lists; the graph reads the unchanged snapshot/run-pinned API and keeps its existing 200-node/500-edge client bounds. React Flow 13.1.0 and Dagre 3.1.4 are MIT-licensed and their declared React/Node requirements are met by this project. ELK was not selected; Dagre met the required directed layered layout without adding a second layout engine or ELK's dual EPL/GPL licensing options. The graph module is lazy-loaded; production output maps its chunk to 259,159 bytes JavaScript plus 16,032 bytes CSS (275,191 bytes combined, uncompressed; not compressed transfer size or incremental overhead). `npm install` reported zero vulnerabilities. At implementation time, browser verification was pending; the user's final 9/9 redesign checks are recorded separately below.
 
 **Final user-performed M6.6 browser acceptance (2026-12-12):** the user confirms all 9/9 checks passed: visual acceptance; full/focused graph; node selection/source navigation; incoming/outgoing dependencies and source evidence; search/test filtering; pan, zoom, minimap, fit/reset; expanded mode; symbol highlighting/snapshot switching; and responsive layout/keyboard navigation. Earlier browser validation had passed 10/10 before the React Flow redesign. The user-reported PostgreSQL integration suite passed 21/21 tests across two files in 3.09 seconds before the final graph refinements; it was not rerun after the redesign. These results are user-performed, not Codex browser/database execution.
+
+### M7.3 source search (2026-12-13)
+
+Extended the existing search route with snapshot-pinned literal source search and UTF-16 evidence. Added persisted text budgets, stored-text coverage, a PostgreSQL fixture and a separate opt-in benchmark harness.
+
+### M7.3 symbol query remediation (2026-12-14)
+
+Moved the symbol name filter and 20,000-row budget ahead of the file join and moved response JSON after the ordered, bounded page. Preserved ASCII folding, rank and cursor ordering, snapshot and run scope, and production timeouts. Added full JSON plan files and a benchmark gate that fails after reporting metrics and attempting fixture cleanup.
+
+The second iteration split the persisted symbol-count guard from text projection, ranked from one literal match position, and moved anchor work into the continuation statement. Diagnostics now record the real service statement phases and repeated page plans alongside planner settings and table statistics.
 
 ## Stage 4 — Test
 
@@ -372,6 +383,26 @@ Focused Codex tests: `npm test -- src/lib/analysis src/components/analysis-workb
 
 The owner reports an initial 21/22 PostgreSQL result in 3.55 seconds due to fixture extension normalization; the classifier-based correction was followed by 22/22 in 2.61 seconds. After final query and fixture changes, the owner verified 13/13 indexing lifecycle and 9/9 analysis persistence tests (22/22 across two files) in 2.54 seconds at 22:34 IST. Codex ran 32 focused search tests and 512 default tests across 49 files, lint, typecheck, and diff checks. A normal production build passed in an isolated copy without local environment files or DB/token variables; Next.js warned about parent lockfile inference.
 
+### M7.3 offline validation (2026-12-13)
+
+Codex ran 40 focused search tests and 520 default tests across 49 files. The first typecheck and build caught an overly narrow test mock type. After widening the mock type, the focused suite, lint, typecheck and isolated normal production build passed. The build reported the parent workspace-root inference warning.
+
+The owner separately verified 23/23 PostgreSQL integration tests across two files in 2.77 seconds. On December 13 at 23:26:14 IST, the owner ran the benchmark on PostgreSQL 19.0 on Windows. Vitest reported 1/1 in 61.29 seconds, but symbol page timeouts caused the performance gate to fail. All 63 standalone and four concurrent symbol requests timed out. The scope plan took 0.472 ms, the page plan was unavailable, and synthetic indexing advanced through all 20 batches and 200 files. The owner cleared the benchmark variables. See [complete measured p95 and fixture details](REPOSITORY_SEARCH.md).
+
+### M7.3 post-remediation offline validation (2026-12-14)
+
+Codex ran 41 focused search tests and 521 default tests across 49 files. Lint, typecheck, isolated normal production build and `git diff --check` passed. The build reported the parent workspace-root inference warning. The revised SQL, integration fixture and benchmark have not been executed against PostgreSQL.
+
+The owner then captured 23/24 plans in 13.72 seconds. All six first-remediation actual plans ran in 81.995–183.621 ms without temporary spills. A subsequent acceptance run failed in 41.77 seconds with 13 broad first-page or warm cancellations, down from 67. All other search scenarios passed, and synthetic indexing finished 200/200 files. The benchmark JSON was inspected read-only. See [full measurements](REPOSITORY_SEARCH.md).
+
+For the second remediation, Codex passed 43 focused tests, 523 default tests across 49 files, lint, typecheck, the isolated normal production build and `git diff --check`. The build retained the workspace-root inference warning. PostgreSQL integration and performance reruns await the owner.
+
+After the independent review, Codex passed six focused benchmark-settlement tests and 529 default tests across 50 files. Lint, typecheck and the isolated normal production build passed. The build reported the workspace-root inference warning. PostgreSQL and benchmark execution remain owner-run steps.
+
+### M7.3 final owner verification (2026-12-14)
+
+The owner reports 529/529 default tests across 50 files, 23/23 PostgreSQL integration tests, and passing lint, typecheck and isolated production build. Improved diagnostics captured 28/28 execution plans. The separate formal acceptance began at 21:49:55 IST on a freshly recreated and migrated dedicated database, passed 1/1 in 18.50 seconds, and captured 6/6 plans. All 28 scenarios passed. The fixture used 1,000 files, 20 MiB source, maximum 256 KiB per file and 20,000 symbols. Broad warm symbol p95 was 176.2632 ms and maximum scenario p95 was 283.737 ms, below 500 ms. There were no cancellations, unexpected failures or incomplete settlements. Synthetic indexing processed 200/200 files. The owner cleared benchmark variables and confirmed zero rows in all seven application tables. These are owner-reported local synthetic service-level results; deployed HTTP latency and arbitrary repository performance were not measured.
+
 ## Stage 5 — Review
 
 ### Objective
@@ -440,7 +471,17 @@ The subsequent Codex review on PR #3 found three P2 UI state defects in `analysi
 
 ### M7.2 review evidence (2026-12-13)
 
-An external ChatGPT-assisted manual review identified deadline, cleanup and coverage concerns. Codex added deadline and eviction checks, bounded timeout setup, coverage truncation and indexed-file budget checks, and regression fixtures. The final owner-run PostgreSQL suite validates these changes. Remaining test limitation: fixtures do not exercise a same-path/same-position UUID tie. The M7.3 performance benchmark is not run.
+An external ChatGPT-assisted manual review identified deadline, cleanup and coverage concerns. Codex added deadline and eviction checks, bounded timeout setup, coverage truncation and indexed-file budget checks, and regression fixtures. The final M7.2 owner-run PostgreSQL suite validated these changes. The M7.2 fixture did not exercise a same-path/same-position UUID tie.
+
+### M7.3 benchmark review (2026-12-14)
+
+The benchmark isolated the failure to symbol page retrieval. The old SQL materialized joined file metadata and built JSON for every symbol candidate before filtering. Codex moved those operations behind filtering and pagination. The missing execution plan left the exact contribution of join selection and planner estimates unresolved. Added an opt-in comparison of the old and new plans before and after fixture ANALYZE and extended the integration fixture for rank tiers, same-position UUID ties, and nonmatching anchors. Subsequent owner-reported acceptance is recorded in Stage 4.
+
+The second acceptance plan took 312.044 ms and showed a 208.048 ms candidate CTE over a 16.225 ms symbol scan, with no temporary writes. The budget count consumed that whole folded-name CTE. This establishes avoidable work and an observed cost, while the old benchmark’s aggregate statement timing leaves the exact cancellation phase and reason for the spread across repeated requests unresolved. The new fixture adds filter-scoped anchors and persisted over-budget rejection with selective and empty-match queries.
+
+An independent read-only Codex review in a separate thread used owner-selected GPT-6.1 Terra / Medium, with runtime metadata verification pending. Independent review was appropriate because the query and benchmark determine a release performance gate and need scrutiny outside the implementation thread. The reviewer identified a P2 loss of late statement cancellation evidence after the service returned and P3 stale search documentation. The benchmark now records response time separately, waits at most three seconds for client release and active SQL settlement, and marks incomplete collection. Regression tests exercise late cancellation through the actual service, normal completion, eviction and a hung operation. Subsequent owner-reported acceptance is recorded in Stage 4.
+
+The repository-local `repocompass-review` skill was created using built-in skill-creator guidance for independent milestone, PR and release-readiness reviews. Interface metadata was written manually after the bundled tooling lacked PyYAML. The owner installed PyYAML 6.0.4 in an isolated temporary Python environment outside the repository; the bundled validator returned “Skill is valid!” with exit code 0 and interface YAML parsing passed. No Python dependency was added to RepoCompass. A fresh independent Codex thread reported discovering and explicitly invoking the skill, found one P3 stale-documentation issue and no confirmed application defect within its inspected scope, and ran `git diff --check` successfully with line-ending warnings. Some combined inspection output was truncated. That review relied on owner-reported live results.
 
 ## Stage 6 — Document
 
@@ -506,6 +547,10 @@ Updated README, architecture, implementation plan, Evidence Pack, and the chrono
 
 The first M6.6 PR review identified three request-lifecycle defects; the focused fixes and new regression tests are recorded above. The fixes were merged through PR #3; hosted CI passed both jobs and the final review found no major issues. This documentation reconciles the implementation plan and model record with those completed delivery facts while retaining the uncompleted targeted browser retest for run switching, explicit graph retry after failure, and revisiting paginated tabs. No current hosted CI rerun after the merge is claimed.
 
+### M7.3 performance evidence and rerun procedure (2026-12-14)
+
+Recorded both failed gates, the owner integration result, plan inspection and separate diagnostic and acceptance instructions. Recorded GPT-6.2 Sol / High as owner-selected for the remediation iterations, with runtime verification pending.
+
 ## Stage 7 — Ship
 
 ### Objective
@@ -531,6 +576,10 @@ Prepare and deliver the MVP on a persistent Node.js runtime with PostgreSQL.
 
 Record the selected host, runtime configuration, database setup, migrations, release identifier, smoke checks, rollback approach, and known limitations. Never include credentials.
 
+### M7.2 feature branch publication (2026-12-13)
+
+The owner committed and pushed M7.2 as `dda5dd3` and synchronized the feature branch with main through `fb785df`. Codex verified the local branch and tracking ref at the M7.3 baseline. The earlier ChatGPT-assisted manual review and owner-run PostgreSQL verification remain separately attributed.
+
 ## Stage 8 — Automate
 
 ### Objective
@@ -546,7 +595,7 @@ Record useful automation for repeatable quality checks and operational maintenan
 
 ### Automation candidates
 
-The GitHub Actions CI foundation is implemented and its first hosted run succeeded. Codex reviewed PRs #1 and #3 (Stage 5). Reusable skills, scheduled automation, hosted deployment, and a runnable release remain planned. Local validation commands and manually executed PostgreSQL integration tests are not CI automation.
+The GitHub Actions CI foundation is implemented and its first hosted run succeeded. Codex reviewed PRs #1 and #3 (Stage 5). The repository-local review skill has been created, validated and invoked once as recorded in Stage 5. Scheduled automation, hosted deployment, and a runnable release remain planned. Local validation commands and manually executed PostgreSQL integration tests are not CI automation.
 
 ## Final challenge summary (complete at the end)
 
@@ -561,4 +610,4 @@ Model usage methodology and recovered aggregate December execution metadata, wit
 
 ## M7.2 implementation and validation summary
 
-M7.2 implementation and validation are complete. The final owner-run PostgreSQL suite passed 22/22 across two files in 2.54 seconds. Codex's default suite passed 512 tests across 49 files, with lint, typecheck, diff checks and an isolated normal production-mode build passing. Git delivery remains pending at this checkpoint. M7.3 performance benchmarking has not been performed and requires authorization; see [REPOSITORY_SEARCH.md](REPOSITORY_SEARCH.md) for the remaining technical limits.
+M7.2 implementation and validation are complete. The final owner-run PostgreSQL suite passed 22/22 across two files in 2.54 seconds. Codex's default suite passed 512 tests across 49 files, with lint, typecheck, diff checks and an isolated normal production-mode build passing. The owner's feature branch delivery is recorded in Stage 7. Initial M7.3 performance runs failed; the owner reports the final local synthetic acceptance passed. Git delivery is pending. See [REPOSITORY_SEARCH.md](REPOSITORY_SEARCH.md).

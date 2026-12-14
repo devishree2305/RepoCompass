@@ -1,0 +1,4 @@
+interface:
+  display_name: "RepoCompass Review"
+  short_description: "Review RepoCompass changes with evidence"
+  default_prompt: "Use $repocompass-review to review the requested RepoCompass changes."

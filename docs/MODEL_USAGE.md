@@ -128,3 +128,30 @@ This extraction is supplementary to the earlier December aggregate evidence and 
 | 2026-12-13 / M7.2 documentation and delivery preparation | Review, Document | GPT-6 Luna / Light, owner-selected; separate runtime verification for this task is pending. | Low was selected for routine evidence reconciliation and delivery preparation after implementation validation. | Documentation reconciliation and Markdown correction attempts. | External ChatGPT-assisted review identified remaining documentation inconsistencies. The owner proceeded with manual documentation correction and scoped Git staging. Commit and push remain pending at this checkpoint. | Documentation correction requests, staged diff review, final integration output and Evidence Pack. |
 
 The external ChatGPT-assisted review and owner-executed PostgreSQL and Git operations are recorded separately from Codex-executed work. No Codex capability or successful delivery is attributed without supporting evidence.
+
+The owner subsequently committed and pushed M7.2 as `dda5dd3` and synchronized the feature branch through `fb785df`.
+
+## M7.3 usage record
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort | Selection rationale | Codex capabilities used | Outcome and validation | Evidence |
+|---|---|---|---|---|---|---|
+| 2026-12-13 / M7.3 source search and benchmark preparation | Build, Test, Document | GPT-6.2 Sol / Medium, owner-selected. Runtime attribution awaits metadata verification. | Implement the approved source search design, check Unicode evidence and resource bounds, and prepare a reproducible benchmark. | Parameterized SQL and TypeScript implementation, focused and full Vitest, integration fixture and benchmark authoring, lint, typecheck, isolated production build and documentation. | 40 focused tests and 520 default tests across 49 files passed. Lint, typecheck and isolated production build passed. PostgreSQL fixture and benchmark await authorized execution. | M7.3 request, search files, benchmark harness and Evidence Pack Stages 3–4. |
+| 2026-12-14 / M7.3 symbol search performance remediation | Build, Test, Review, Document | GPT-6.2 Sol / High, owner-selected. Runtime verification pending. | Raised effort from Medium after maximum-run symbol searches timed out across broad, selective and no-match queries. The missing page plan required careful query and measurement changes. | Reviewed query and indexes, narrowed candidate processing, moved JSON after pagination, added query and integration regressions and split diagnostic collection from benchmark acceptance. | 41 focused and 521 default tests across 49 files passed. The owner’s initial benchmark failed after 67 symbol statement timeouts, while the prior owner-run integration suite passed 23/23. Post-remediation PostgreSQL validation and performance acceptance are pending. | Owner benchmark and integration reports, search SQL, diagnostic harness and Evidence Pack Stages 3–6. |
+| 2026-12-14 / M7.3 second symbol search remediation | Build, Test, Review, Document | GPT-6.2 Sol / High, owner-selected. Runtime verification pending. | Retained High to compare saved execution plans and investigate why broad first pages still timed out after projection was deferred. | Inspected synthetic JSON reports, split budget counting from scoring, specialized first and continuation queries, extended statement traces and added regression coverage. | 43 focused and 523 default tests across 49 files passed. The owner’s second acceptance run failed with 13 cancellations. Updated PostgreSQL cases and performance acceptance await the owner’s rerun. | Owner diagnostic and acceptance reports, search SQL, benchmark and Evidence Pack Stages 3–6. |
+| 2026-12-14 / M7.3 independent review | Review | GPT-6.1 Terra / Medium, owner-selected in a separate read-only review thread; runtime verification pending. | Independent scrutiny of query scope, benchmark safety and performance evidence before the performance gate. | Read-only code and documentation review. | Identified P2 loss of late SQL diagnostic events and P3 stale documentation. The implementation thread corrected both and passed six focused settlement tests, 529 default tests across 50 files, lint, typecheck and an isolated production build. Live PostgreSQL validation remains pending. | Independent review report and Evidence Pack Stages 4–5. |
+
+### Owner-supplied December 14 runtime extraction
+
+The owner reports 24 `turn_context` events from the inspected session files. The timestamps are UTC and support chronology, but do not independently map every event to a task.
+
+| Recorded model | Effort | UTC timestamps on 2026-12-14 |
+|---|---|---|
+| `gpt-6.2-sol` | high | 15:19:15.610, 15:50:32.744 |
+| `gpt-6.1-terra` | medium | 16:00:01.058, 16:01:43.036, 16:23:53.822, 16:33:31.810 |
+| `codex-auto-review` | low | 18 events in a separate session file; individual timestamps not supplied |
+
+These events are not counts of unique tasks or completed reviews, and the auto-review records are not assigned to RepoCompass or any specific PR. Token counts and costs were not supplied.
+
+### M7.3 delivery preparation
+
+The owner selected GPT-6 Luna / Light for this documentation and delivery-preparation task; runtime verification is pending. The intended selection strategy uses High for complex SQL and performance investigation, Medium for bounded implementation corrections, skill creation and independent reviews, and Light for routine documentation and delivery preparation. These are owner-selected task settings, with timestamp alignment treated as supporting evidence rather than conclusive task attribution.

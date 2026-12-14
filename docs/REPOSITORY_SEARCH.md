@@ -1,6 +1,6 @@
 # M7.1 repository search proposal
 
-**Owner-approved M7 architecture, awaiting implementation.** Start with three independent search tabs backed by one PostgreSQL read route in the persistent Node.js application. Path and symbol search rank names. Source search finds literal text in stored files and returns the first matching location per file. Separate tabs give each result set a predictable order, cost and coverage statement. All limits below are proposed until measured.
+**Owner-approved M7 architecture.** The PostgreSQL read route implements path, symbol and source modes in the persistent Node.js application. The explorer tabs are planned. Path and symbol search rank names. Source search finds literal text in stored files and returns the first matching location per file. Operational latency targets remain provisional until measured.
 
 ## What can be reused
 
@@ -66,4 +66,81 @@ With explicit owner authorization, use a disposable database containing a maximu
 
 ## M7.2 implementation and validation complete
 
-M7.2 implements snapshot-pinned path and published-symbol search. The owner reports the final PostgreSQL run on December 13, 2026 passed 22/22 tests across two files in 2.54 seconds, after the fixture normalization correction and latest SQL/fixture changes. Codex validation passed 512 default tests across 49 files, lint, typecheck, diff checks, and a normal production build in an isolated copy. The build warned that Next.js inferred the parent workspace root due to multiple lockfiles. Integration fixtures cover different-path repeated symbol names, not a same-path/same-position UUID tie. The cursor checksum binds scope but is not an authorization signature; SQL independently validates its anchor. No M7.3 performance benchmark has been run.
+M7.2 implements snapshot-pinned path and published-symbol search. The owner reports the final PostgreSQL run on December 13, 2026 passed 22/22 tests across two files in 2.54 seconds, after the fixture normalization correction and latest SQL/fixture changes. Codex validation passed 512 default tests across 49 files, lint, typecheck, diff checks, and a normal production build in an isolated copy. The build warned that Next.js inferred the parent workspace root due to multiple lockfiles. The then-current integration fixtures covered different-path repeated symbol names, not a same-path/same-position UUID tie. The cursor checksum binds scope but is not an authorization signature; SQL independently verifies its anchor. Subsequent M7.3 benchmark results are recorded below.
+
+The owner pushed M7.2 as `dda5dd3` and synchronized the feature branch with main via `fb785df`.
+
+## M7.3 source search and benchmark
+
+Source mode requires the repository and a successful snapshot, accepts no analysis run, and returns `coverage: { basis: "stored_text", indexedFiles, storedTextFiles, storedTextBytes }` even on an empty result. Stored empty files count toward coverage and cannot match a nonempty query. Null content and paths excluded at ingestion are outside stored-text coverage. Coverage is snapshot-wide regardless of filters.
+
+The scope query checks up to 1,001 persisted rows, rejects stored files with a declared or actual size over 256 KiB and rejects more than 20 MiB of actual stored text before matching. The same repeatable-read transaction scans literals with PostgreSQL `strpos` under `COLLATE "C"`, then retrieves content for at most 20 emitted files (5 MiB). The lookahead row carries no content into the response. The service independently caps retrieved bytes and uses JavaScript `indexOf` to return exclusive UTF-16 coordinates and a same-line snippet. The viewer can use the snapshot ID and file ID with the pinned content route and adapt each location endpoint into `{offset,line,column}`. The response exposes only a bounded snippet, and keeps the 128 KiB JSON cap. Cursor anchors must still match within the authorized filtered snapshot.
+
+### Owner-run benchmark procedure
+
+1. Create a fresh local PostgreSQL database named `repocompass_search_bench` with a dedicated restricted owner. Apply migrations 0001 and 0002 in order with `psql -X -v ON_ERROR_STOP=1 --single-transaction -f <migration>`, using the protected connection setup in [migration instructions](../db/migrations/README.md). Keep this database separate from development and integration and leave it empty. Use PostgreSQL with UTF-8 database encoding. Do not start RepoCompass against it.
+2. Set `REPOCOMPASS_SEARCH_BENCHMARK_URL` in the current shell using your local secret handoff and set `$env:REPOCOMPASS_RUN_SEARCH_BENCHMARK = '1'`. Run `npx --no-install vitest run --config vitest.search-benchmark.config.mts` from the repository root. The harness checks the loopback target, database identity, advisory lock and empty repository table before creating fixtures.
+3. Review per-mode first observations, warm and continuation p95, client-observed SQL and checkout timing, 503 and observed statement-cancel counts, representative scope/page EXPLAIN ANALYZE BUFFERS JSON, and progress of 20 synthetic indexing batches alongside two search readers. The data covers 1,000 files, 20 MiB of stored text with 64 files at 256 KiB, and 20,000 symbols. Read actual rows, loops, sort and buffer metrics from plans. PostgreSQL exposes buffer activity and estimated row widths, and exact per-query bytes scanned are unavailable. First observation follows seeding and may already be cached. The concurrent writer uses production persistence but simulates indexing locally without GitHub, and its progress is a database-side worker proxy. Timing starts at service admission and includes response decoding, with no HTTP transport. Near-deadline 503 counts are approximate.
+4. The harness deletes only its inserted repository UUID and cascaded children on normal teardown. After confirming the database name, discard the dedicated database if a process was interrupted or once measurements are saved. Clear the shell variables with `Remove-Item Env:REPOCOMPASS_SEARCH_BENCHMARK_URL,Env:REPOCOMPASS_RUN_SEARCH_BENCHMARK`.
+
+Repetitive synthetic source is compressible and may underestimate physical I/O for real repositories. The harness writes complete JSON plans and `summary.json` to its reported temporary directory. Vitest fails after reporting metrics and attempting fixture cleanup if a request fails, an observed statement cancellation occurs, a scenario reaches 500 ms p95, an expected continuation is missing, or synthetic indexing does not finish. Broad searches in all three modes and the seeded selective symbol search must produce continuation measurements.
+
+### Initial measurements and symbol query remediation
+
+The owner ran the benchmark on December 13, 2026 at 23:26:14 IST using PostgreSQL 19.0 on Windows. The harness finished in 61.29 seconds with 1/1 Vitest test passing. The data contained 1,000 files, 20,971,520 stored bytes, a maximum file size of 262,144 bytes and 20,000 seeded symbols. The performance gate failed.
+
+| Mode | Warm broad p95 (ms) | Selective p95 (ms) | No-match p95 (ms) | Continuation p95 (ms) | Concurrent broad p95 (ms) | Concurrent no-match p95 (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| Path | 20.83 | 19.06 | 22.52 | 23.99 | 35.73 | 33.16 |
+| Source | 69.33 | 19.94 | 19.85 | 70.14 | 193.21 | 155.34 |
+| Symbol | 771.97 | 773.48 | 774.96 | Unavailable | 787.52 | 787.78 |
+
+All 63 standalone symbol requests and four concurrent symbol requests timed out, for 67 statement timeouts. The symbol scope plan took 0.472 ms and the symbol page plan was unavailable. The timings on those symbol scenarios measure failures. Synthetic indexing persisted all 200 files in 20 batches. The owner cleared the temporary benchmark variables and separately reported 23/23 integration tests passing across two files in 2.77 seconds before remediation.
+
+The previous symbol page query joined file metadata and materialized full JSON and source ranges for up to 20,001 symbols before applying the literal name filter. That work was present even in selective and no-match scenarios. The replacement reads narrow symbol candidates by run and snapshot, checks the 20,000-symbol budget before filtering, then joins file paths for ranking and cursor validation. It constructs the same JSON only after selecting the bounded page. Existing indexes can support run-scoped reads and file and symbol lookups, but their actual use is unconfirmed. The previous page plan is needed to determine join shape, estimate errors, spills, and the effect of fresh statistics. No index or production deadline adjustment was made.
+
+### Owner-run symbol diagnostic and acceptance rerun
+
+Use the same disposable database setup and protected benchmark URL described above. From the repository root in PowerShell:
+
+```powershell
+$env:REPOCOMPASS_RUN_SEARCH_BENCHMARK = '1'
+$env:REPOCOMPASS_SEARCH_BENCHMARK_DIAGNOSTICS = '1'
+npx --no-install vitest run --config vitest.search-benchmark.config.mts
+Remove-Item Env:REPOCOMPASS_SEARCH_BENCHMARK_DIAGNOSTICS
+npx --no-install vitest run --config vitest.search-benchmark.config.mts
+Remove-Item Env:REPOCOMPASS_SEARCH_BENCHMARK_URL,Env:REPOCOMPASS_RUN_SEARCH_BENCHMARK
+```
+
+Diagnostic mode saves estimated and actual JSON plans for the baseline and optimized broad, selective and no-match symbol pages, before and after analyzing the synthetic fixture tables. Its five-second per-plan timeout is diagnostic only. The ordinary run keeps the production 750 ms statement limit and two-second request deadline. Compare actual rows and loops against estimates, join methods, JSON placement, buffers, sorts and spills. If an actual plan times out, retain its estimated plan and safe failure category. Successful diagnostic collection leaves acceptance unevaluated. The initial performance gate failed; subsequent owner-reported acceptance is recorded below.
+
+### Second remediation and evidence (December 14, 2026)
+
+The owner captured 23 of 24 plans in 13.72 seconds. The original broad baseline before ANALYZE exceeded the diagnostic five-second cap. All six first-remediation actual plans completed in 81.995–183.621 ms and eliminated the temporary spills seen in the original plans. The next acceptance run still failed in 41.77 seconds. Path and source passed and synthetic indexing finished 200/200 files.
+
+| Symbol scenario | p95 (ms) | Statement cancellations |
+|---|---:|---:|
+| Broad first observation | 773.67 | 1 |
+| Broad warm | 794.73 | 12 of 20 |
+| Broad continuation | 368.64 | 0 |
+| Selective warm | 276.79 | 0 |
+| Selective continuation | 271.57 | 0 |
+| No-match warm | 255.43 | 0 |
+| Concurrent broad | 254.36 | 0 |
+| Concurrent no-match | 166.63 | 0 |
+
+The cancellation count improved from 67 to 13, and broad warm checkout p95 was 0.09 ms. The acceptance plan completed in 312.044 ms. Its 20,000-row candidate CTE took 208.048 ms over a 16.225 ms symbol scan. Counting those materialized candidates took 235.468 ms inclusive. Name hits, ranked hash join and page selection took 20.776, 44.500 and 71.770 ms inclusive. Final projection used 21 indexed symbol and 21 indexed file lookups. No temporary blocks were written. These node timings overlap. The query shape confirms the count forced a folded-name projection and CTE storage for all symbols. The reports do not isolate CPU time per expression or identify which statement was canceled. The acceptance plan estimated the run size accurately at 20,000 but underestimated broad name hits at 6,667. Optimized broad execution after ANALYZE was slower in the sampled diagnostic, so these plans do not establish stale statistics as the cause.
+
+The second remediation counts up to 20,001 scoped row markers independently of name matching. If the persisted count exceeds 20,000, the query rejects the request even with selective filters or no matches. Under budget, the query computes one case-folded substring position and uses its position and character length for exact, prefix and substring ranking. ASCII folding preserves character count. The query keeps authorized run and snapshot scope on both scans. First pages omit anchor lookup and stream ranked rows into the bounded sort, while continuations reuse the ranked set to validate the matching anchor. JSON remains after pagination. Production timeouts, limits and search admission are unchanged.
+
+Use the same commands above. Diagnostic mode now runs four broad first-page and four continuation requests through the service before ANALYZE. Review `symbol-service-timings.json` for statement phases, durations and safe cancellation categories. It also captures two repeatable-read EXPLAIN plans per page type with a 750 ms cap and records planner settings and relation statistics. EXPLAIN and service traces are separate observations. The longer original-versus-current comparison still runs separately before and after diagnostic ANALYZE. Keep the ordinary acceptance run on its separate freshly migrated disposable database for a clean statistics baseline. The subsequent owner-reported acceptance is recorded below.
+
+For a diagnostic run, a previously used `repocompass_search_bench` database may be used after verifying the repository table is empty. Its retained table history, planner statistics and cache state can differ from a new database, so label those results accordingly. For acceptance, provision a newly created local database with the exact guarded name `repocompass_search_bench`, apply both migrations and run acceptance before a diagnostic ANALYZE. Since the name guard accepts one exact name, use separate PostgreSQL instances or drop and recreate the disposable database between runs. Obtain the required database connection and destruction authorization before doing so. The harness never resets the database itself.
+
+The benchmark records service response latency at response arrival. Statement records remain active until client release or eviction and all tracked SQL settles, with a separate three-second collection limit. A timed-out or failed release is marked as incomplete diagnostic settlement and fails acceptance. The settlement wait is recorded separately from response latency.
+
+### Final M7.3 technical acceptance (owner-reported)
+
+On December 14, 2026 at 21:49:55 IST, the owner ran formal acceptance on a freshly recreated and migrated dedicated benchmark database. The test passed 1/1 in 18.50 seconds. All 28 scenarios met the provisional p95 target below 500 ms. Broad warm symbol p95 was 176.2632 ms, compared with 794.734 ms in the preceding failed run; the maximum scenario p95 was 283.737 ms. The fixture contained 1,000 files, 20 MiB stored text, maximum file size 256 KiB, and 20,000 symbols. There were zero statement cancellations, unexpected request failures or incomplete settlements. Concurrent synthetic indexing processed 200/200 files. Production limits remain 750 ms per statement and two seconds per request.
+
+The improved diagnostic run captured 28/28 plans; the separate acceptance run captured 6/6. The owner cleared benchmark variables and verified zero rows in all seven application tables after cleanup. These are local synthetic service-level measurements. M7.4 UI and M7.5 feature-level review and delivery remain planned.

@@ -6,7 +6,7 @@ export interface Search {
   repositoryId: string;
   snapshotId: string;
   analysisRunId: string | null;
-  mode: "path" | "symbol";
+  mode: "path" | "symbol" | "source";
   q: string;
   directory: string | null;
   language: string | null;
@@ -35,9 +35,10 @@ export function parseSearch(repositoryId: string, url: URL): Search | null {
   const snapshot = p.get("snapshotId"), run = p.get("analysisRunId"), mode = p.get("mode");
   const q = p.get("q"), directory = p.get("directory"), language = p.get("language");
   const limit = p.get("limit") ?? "10";
-  if (!snapshot || !isUuid(snapshot) || (mode !== "path" && mode !== "symbol") ||
+  if (!snapshot || !isUuid(snapshot) || (mode !== "path" && mode !== "symbol" && mode !== "source") ||
       (mode === "symbol" ? !run || !isUuid(run) : run !== null) ||
-      !q || !textValid(q, 128) || (directory !== null && !isSafeRelativePosixPath(directory)) ||
+      !q || !textValid(q, 128) || (mode === "source" && [...q].length < 2) ||
+      (directory !== null && !isSafeRelativePosixPath(directory)) ||
       (language !== null && !textValid(language, 64)) || !/^(?:[1-9]|1\d|20)$/.test(limit)) return null;
   const s: Search = { repositoryId: repositoryId.toLowerCase(), snapshotId: snapshot.toLowerCase(),
     analysisRunId: run?.toLowerCase() ?? null, mode, q, directory, language, limit: Number(limit), anchor: null };

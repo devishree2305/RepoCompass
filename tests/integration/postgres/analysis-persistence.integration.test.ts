@@ -22,6 +22,7 @@ import { analyzeSnapshotFiles } from "../../../src/lib/analysis/repository-analy
 import { decodeAnalysisCursor, getAnalysisStatus, getAnalysisSymbols, getFileDependencies, getDependencyGraph } from "../../../src/lib/analysis/read-api";
 import { search } from "../../../src/lib/search/service";
 import { cursorFor, parseSearch } from "../../../src/lib/search/params";
+import { pageSql } from "../../../src/lib/search/query";
 import { classifyRepositoryFile } from "../../../src/lib/indexing/file-selection";
 import parserCore from "../../../src/lib/analysis/typescript-parser-core.cjs";
 import type { AnalysisReferenceInput } from "../../../src/lib/analysis/persistence";
@@ -90,6 +91,43 @@ function internalRef(parse: ParseSummary, targetFileId: string): AnalysisReferen
 }
 
 describe("analysis persistence PostgreSQL integration", () => {
+  it("finds the first literal stored-text hit per file with UTF-16 evidence and scoped pagination", async () => {
+    const fixture = await fixtureSnapshot(["src/a.ts", "src/b.md", "src/missing.ts", "src/empty.ts", "src2/c.ts"]);
+    const content = "\ufefflead\r\n𐐀e\u0301%_Key %_Key\u2028after";
+    for (const [path, value] of [["src/a.ts", content], ["src/b.md", "%_Key"], ["src/empty.ts", ""], ["src2/c.ts", "%_key"]]) {
+      await db().query("UPDATE repository_files SET content=$2,size_bytes=$3,content_sha256=$4,language=$5 WHERE id=$1",
+        [fixture.fileIds.get(path), value, Buffer.byteLength(value), createHash("sha256").update(value).digest("hex"),
+          path.endsWith(".md") ? null : "TypeScript"]);
+    }
+    const url = new URL("http://localhost/search");
+    url.search = new URLSearchParams({ snapshotId: fixture.snapshotId, mode: "source", q: "%_Key", limit: "1" }).toString();
+    const lookup = (request: URL, repositoryId = fixture.repositoryId) =>
+      search(parseSearch(repositoryId, request)!, new AbortController().signal, () => db().connect());
+    const firstResponse = await lookup(url);
+    expect(firstResponse.status).toBe(200);
+    const first = await firstResponse.json();
+    const offset = content.indexOf("%_Key");
+    const postgres = await db().query<{ pos: number }>('SELECT strpos($1::text COLLATE "C",$2::text) AS pos', [content, "%_Key"]);
+    expect([...content].slice(0, postgres.rows[0].pos - 1).join("").length).toBe(offset);
+    expect(first).toMatchObject({ analysisRunId: null, snapshotId: fixture.snapshotId,
+      coverage: { basis: "stored_text", indexedFiles: 5, storedTextFiles: 4 },
+      items: [{ path: "src/a.ts", location: { startOffset: offset, endOffset: offset + 5, startLine: 2, endLine: 2, startColumn: 5, endColumn: 10 } }] });
+    expect(first.items[0]).not.toHaveProperty("content");
+    expect(first.nextCursor).toBeTruthy();
+    const next = new URL(url); next.searchParams.set("cursor", first.nextCursor);
+    expect(await (await lookup(next)).json()).toMatchObject({ items: [{ path: "src/b.md" }], nextCursor: null });
+    expect((await lookup(url, randomUUID())).status).toBe(404);
+    url.searchParams.set("directory", "src");
+    url.searchParams.set("language", "TypeScript");
+    expect(await (await lookup(url)).json()).toMatchObject({ items: [{ path: "src/a.ts" }], nextCursor: null });
+    url.searchParams.set("q", "%_key");
+    expect(await (await lookup(url)).json()).toMatchObject({ items: [], nextCursor: null,
+      coverage: { indexedFiles: 5, storedTextFiles: 4 } });
+    await db().query("UPDATE repository_files SET size_bytes=262145 WHERE id=$1", [fixture.fileIds.get("src/a.ts")]);
+    expect((await lookup(url)).status).toBe(503);
+    await db().query("UPDATE indexing_jobs SET status='failed',error_code='test_error' WHERE id=$1", [fixture.snapshotId]);
+    expect((await lookup(url)).status).toBe(404);
+  });
   it("orders literal path tiers, filters directories and rejects inaccessible snapshots", async () => {
     const paths = ["base", "src/Base", "base-extra", "base/child", "z/subbase", "src/a%_界.ts", "src2/a%_界.ts"];
     const f = await fixtureSnapshot(paths);
@@ -180,6 +218,64 @@ describe("analysis persistence PostgreSQL integration", () => {
     await db().query("UPDATE analysis_runs SET status='partial', coverage_complete=false, coverage_reasons=$2::jsonb WHERE id=$1", [created.value.run.id, JSON.stringify(["unsupported_language", "x".repeat(101)])]);
     const emptyPartial = await (await findSymbol(created.value.run.id,"no-such-symbol")).json();
     expect(emptyPartial).toMatchObject({items:[],nextCursor:null,coverage:{status:"partial",complete:false,indexedFiles:2,totalFiles:2,analyzedFiles:2,skippedFiles:0,reasons:["unsupported_language"],reasonsTruncated:true}});
+
+    // Add a same-path, same-position tie and names whose tiers override path order.
+    const additionalIds = [randomUUID(), randomUUID(), randomUUID()];
+    await db().query(`INSERT INTO analysis_symbols (id,run_id,snapshot_id,file_id,file_result_id,ordinal,name,kind,export_metadata,
+       start_offset,end_offset,start_line,start_column,end_line,end_column)
+      SELECT extra.id,s.run_id,s.snapshot_id,s.file_id,s.file_result_id,s.ordinal+extra.n::int,extra.name,s.kind,s.export_metadata,
+       s.start_offset,s.end_offset,s.start_line,s.start_column,s.end_line,s.end_column
+      FROM analysis_symbols s CROSS JOIN unnest($2::uuid[], $3::text[]) WITH ORDINALITY extra(id,name,n)
+      WHERE s.id=$1`, [symbolFirst.items[0].symbolId, additionalIds, ["VALUE", "valueSuffix", "prefixValue"]]);
+    const traversal = new URL(nextUrl);
+    traversal.searchParams.delete("cursor");
+    const traversed: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const response = await search(parseSearch(fixture.repositoryId,traversal)!,new AbortController().signal,() => db().connect());
+      expect(response.status).toBe(200);
+      const page = await response.json();
+      expect(page.items).toHaveLength(1);
+      traversed.push(page.items[0].symbolId);
+      if (i === 4) expect(page.nextCursor).toBeNull();
+      else {
+        expect(page.nextCursor).toBeTruthy();
+        traversal.searchParams.set("cursor", page.nextCursor);
+      }
+    }
+    expect(traversed).toEqual([
+      ...[symbolFirst.items[0].symbolId, additionalIds[0]].sort(),
+      symbolSecond.items[0].symbolId, additionalIds[1], additionalIds[2],
+    ]);
+    traversal.searchParams.delete("cursor");
+    traversal.searchParams.set("q", "suffix");
+    const scopedCursor = parseSearch(fixture.repositoryId, traversal)!;
+    traversal.searchParams.set("cursor", cursorFor(scopedCursor, additionalIds[0]));
+    expect((await search(parseSearch(fixture.repositoryId,traversal)!,new AbortController().signal,() => db().connect())).status).toBe(400);
+    const filtered = new URL(traversal);
+    filtered.searchParams.delete("cursor");
+    filtered.searchParams.set("q", "value");
+    filtered.searchParams.set("directory", "src");
+    filtered.searchParams.set("language", "TypeScript");
+    expect((await (await search(parseSearch(fixture.repositoryId, filtered)!, new AbortController().signal, () => db().connect())).json()).items).toHaveLength(1);
+    const otherDirectory = new URL(filtered);
+    otherDirectory.searchParams.set("directory", "src2");
+    otherDirectory.searchParams.set("cursor", cursorFor(parseSearch(fixture.repositoryId, otherDirectory)!, additionalIds[0]));
+    expect((await search(parseSearch(fixture.repositoryId, otherDirectory)!, new AbortController().signal, () => db().connect())).status).toBe(400);
+    const wrongLanguage = new URL(filtered);
+    wrongLanguage.searchParams.set("language", "JavaScript");
+    expect((await (await search(parseSearch(fixture.repositoryId, wrongLanguage)!, new AbortController().signal, () => db().connect())).json()).items).toEqual([]);
+
+    // Deliberately leave the run counter unchanged to prove the guard counts persisted rows.
+    await db().query(`INSERT INTO analysis_symbols (id,run_id,snapshot_id,file_id,file_result_id,ordinal,name,kind,export_metadata,
+      start_offset,end_offset,start_line,start_column,end_line,end_column)
+      SELECT gen_random_uuid(),s.run_id,s.snapshot_id,s.file_id,s.file_result_id,n+10,'overflow',s.kind,s.export_metadata,
+        s.start_offset,s.end_offset,s.start_line,s.start_column,s.end_line,s.end_column
+      FROM analysis_symbols s CROSS JOIN generate_series(1,19996) n WHERE s.id=$1`, [additionalIds[0]]);
+    for (const q of ["valueSuffix", "no-such-symbol"]) {
+      const args = [fixture.repositoryId, fixture.snapshotId, created.value.run.id, q, null, null, null, 2];
+      expect((await db().query(pageSql("symbol"), args)).rows).toEqual([{ bounded: false, valid: true, items: [] }]);
+      expect((await findSymbol(created.value.run.id, q)).status).toBe(503);
+    }
   });
 
   it("reconciles and executes a snapshot-pinned synthetic analysis under the worker advisory lock", async () => {
