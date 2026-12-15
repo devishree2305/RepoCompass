@@ -1,6 +1,6 @@
 # M7.1 repository search proposal
 
-**Owner-approved M7 architecture.** The PostgreSQL read route implements path, symbol and source modes in the persistent Node.js application. The explorer tabs are planned. Path and symbol search rank names. Source search finds literal text in stored files and returns the first matching location per file. Operational latency targets remain provisional until measured.
+**Owner-approved M7 architecture.** The PostgreSQL read route implements path, symbol and source modes in the persistent Node.js application. The explorer includes a dedicated Search workspace. Path and symbol search rank names. Source search finds literal text in stored files and returns the first matching location per file. Operational latency targets remain provisional until measured.
 
 ## What can be reused
 
@@ -23,7 +23,7 @@ Ingestion defaults bound a snapshot to 1,000 selected blobs, 256 KiB per file an
 
 ## Proposed contract and isolation
 
-GET /api/repositories/{repositoryId}/search?snapshotId={jobId}&mode=path|symbol|source&q=... . Symbol mode additionally requires analysisRunId. The explorer first resolves a successful snapshot and uses the existing status API for run discovery. The route accepts only explicit pins, including page one. Optional filters are language (exact stored label) and directory (safe relative POSIX directory prefix at a segment boundary). Reject repeated, unknown and incompatible parameters. No published analysis disables symbol search with an explanation. Path and source remain available.
+GET /api/repositories/{repositoryId}/search?snapshotId={jobId}&mode=path|symbol|source&q=... . Symbol mode additionally requires analysisRunId. The explorer first resolves a successful snapshot and uses the existing status API for run discovery. The route accepts only explicit pins, including page one. Optional filters are language (exact stored label) and directory (safe relative POSIX directory prefix at a segment boundary). Reject repeated, unknown and incompatible parameters. Without a published run, Symbol submission is disabled and the workspace explains why. Path and source remain available.
 
 Every result query joins job.id = snapshotId, job.repository_id = repositoryId, job.status = succeeded and file.indexing_job_id = job.id. Symbol queries additionally require run.id = analysisRunId, run.snapshot_id = job.id, run.repository_id = repositoryId and published status, and join symbol/file under that same run and snapshot. Use one bounded read-only transaction on a checked-out shared pool client for scope, hit selection and snippet extraction, with repeatable-read visibility and local statement timeout. Roll back on failure and discard a client if rollback fails. Never redirect to the latest snapshot or run on a stale pin.
 
@@ -31,7 +31,7 @@ Every result query joins job.id = snapshotId, job.repository_id = repositoryId, 
 
     {"repositoryId":"R","snapshotId":"S","commitSha":"…","analysisRunId":null,"mode":"source","coverage":{"basis":"stored_text"},"items":[{"fileId":"F","path":"src/app.ts","language":"TypeScript","location":{"startOffset":6,"endOffset":9,"startLine":1,"startColumn":7,"endLine":1,"endColumn":10},"snippet":{"text":"const key = 1;","startOffset":0}}],"nextCursor":null}
 
-Path hits return file identity and metadata without a fabricated source location. Symbol hits add symbol ID, kind, name, persisted exclusive range and run ID. Return run coverage reasons and counts from the published report. Path coverage includes every persisted file row in the successful snapshot. Stored-text coverage includes only its eligible non-null content, across languages. Both exclude files omitted by ingestion. Symbol coverage describes the pinned published analysis run, including skips and truncation reasons. Report these domains even when filters match nothing. Show a scoped empty state on 200 with zero items. Partial symbol coverage must remain visible even on empty pages. Return generic 400 for invalid parameters or cursors, 404 for inaccessible pins, 429 for capacity and 503 for timeouts/unavailability. Use no-store. Reject stale browser responses on query, tab, repository, snapshot or run changes.
+Path hits return file identity and metadata without a fabricated source location. Symbol hits add symbol ID, kind, name, persisted exclusive range and run ID. Return run coverage reasons and counts from the published report. Path coverage includes every persisted file row in the successful snapshot. Stored-text coverage includes only its eligible non-null content, across languages. Both exclude files omitted by ingestion. Symbol coverage describes the pinned published analysis run, including skips and truncation reasons. Report these domains even when filters match nothing. Show a scoped empty state on 200 with zero items. Partial symbol coverage must remain visible even on empty pages. Return generic 400 for invalid parameters or cursors, 404 for inaccessible pins, 429 for capacity and 503 for timeouts/unavailability. Use no-store. Discard stale responses on query, mode, filter, repository and snapshot changes, and on run changes for Symbol. Keep current search state across explorer workspace transitions.
 
 ## Ranking, pagination and evidence
 
@@ -61,7 +61,7 @@ With explicit owner authorization, use a disposable database containing a maximu
 
 1. **M7.2 — scope, path and symbols.** Add search parameter/cursor helpers, scoped SQL and Node route alongside existing repository reads. Mock scope and database failures. Test rank ties, foreign and failed snapshots, multiple published versions, partial runs, no-run path access, malformed cursors, wildcards and deterministic page termination.
 2. **M7.3 — stored-text retrieval.** Add candidate selection, bounded page text reads, exact range/snippet helpers and cancellation. Test non-JS text, null/empty content, punctuation, repeated matches, BOM, CRLF, Unicode, hostile markup and byte/response limits. In authorized PostgreSQL integration tests compare strpos membership and first position against indexOf, converting PostgreSQL character positions through the original prefix to UTF-16. Assert exact source slices, columns, snippet containment, filtered no-hits and transaction cleanup on cancellation. Complete the pre-UI benchmark gate above.
-3. **M7.4 — explorer integration.** Add keyboard-operable search modes, filters, loading/retry, explicit coverage and pagination. Open results on the same snapshot through selectFileById and the existing highlight callback. Test stale results after file/run/snapshot changes and source selection for older snapshots.
+3. **M7.4 — explorer integration.** Add keyboard-operable search modes, filters, loading/retry, explicit coverage and pagination. Open results through the shared pinned file reader and show evidence in an independent Search preview. Test stale results after file/run/snapshot changes and source selection for older snapshots.
 4. **M7.5 — validation and delivery.** Repeat the M7.3 benchmarks and concurrency regressions, verify isolation while reindexing, review resource pressure and conduct a user browser test from query through source citation. Record limitations and any justified index proposal before delivery. Search remains independently usable without AI.
 
 ## M7.2 implementation and validation complete
@@ -143,4 +143,42 @@ The benchmark records service response latency at response arrival. Statement re
 
 On December 14, 2026 at 21:49:55 IST, the owner ran formal acceptance on a freshly recreated and migrated dedicated benchmark database. The test passed 1/1 in 18.50 seconds. All 28 scenarios met the provisional p95 target below 500 ms. Broad warm symbol p95 was 176.2632 ms, compared with 794.734 ms in the preceding failed run; the maximum scenario p95 was 283.737 ms. The fixture contained 1,000 files, 20 MiB stored text, maximum file size 256 KiB, and 20,000 symbols. There were zero statement cancellations, unexpected request failures or incomplete settlements. Concurrent synthetic indexing processed 200/200 files. Production limits remain 750 ms per statement and two seconds per request.
 
-The improved diagnostic run captured 28/28 plans; the separate acceptance run captured 6/6. The owner cleared benchmark variables and verified zero rows in all seven application tables after cleanup. These are local synthetic service-level measurements. M7.4 UI and M7.5 feature-level review and delivery remain planned.
+The improved diagnostic run captured 28/28 plans; the separate acceptance run captured 6/6. The owner cleared benchmark variables and verified zero rows in all seven application tables after cleanup. These are local synthetic service-level measurements.
+
+## M7.4 frontend behavior
+
+Search is available beside Code and Dependency after the explorer resolves a successful snapshot. The shared analysis monitor supplies published runs to all workspaces. The controller preserves Search across workspace changes, submits on demand, and handles scope invalidation, cancellation, cursor locking, retries and deduplication. Empty directory scope omits the filter. Language uses the stored label. Coverage is shown on empty results and distinguishes indexed files, stored text and published declarations. The source preview loads by repository, snapshot, file ID and path without expanding a directory or changing Code selection. It validates original UTF-16 ranges before displaying evidence.
+
+The approved desktop and mobile proposals were generated design artifacts. The implementation uses the existing repository and snapshot context, dark surfaces and read-only source viewer. It keeps the desktop results and preview split and the mobile Results / Source switch, with collapsible mobile filters. Files, Commits and Branches destinations, editor tabs and close controls were excluded from the approved scope. The owner reported passing mobile, tablet and general keyboard checks in M7.4.5. Detailed breakpoint, focus and scrolling checks still need individual browser evidence.
+
+## M7.4.5 browser acceptance checklist
+
+Use a running application and a successful indexed repository with known Path and Source matches. Prepare a succeeded or partial published run for Symbol and a snapshot without a published run for the unavailable state. Use a repository with two successful snapshots, results beyond one page, nested files, long paths or snippets, and long source lines. For range checks, use known declaration and literal evidence with astral characters and CRLF. Use controlled delay and failure conditions for timing and retry checks.
+
+| Check | Prerequisites |
+| --- | --- |
+| At roughly 1440 px, verify the split pane, visible repository and snapshot context, independent results scrolling, and selection beside the source reader. | Running app and indexed snapshot. |
+| Resize through tablet widths and both sides of the 760 px breakpoint. At roughly 400 px, verify the Results / Source toggle, collapsible filters, wrapping and no page-wide horizontal overflow. Check long source lines scroll within the viewer. | Running app and indexed snapshot with long content. |
+| Repeat Code file selection, symbol outline and Dependency graph selection and navigation. Switch workspaces and confirm Search retains its query, filters, results and preview. | Indexed snapshot and published run with dependencies. |
+| Submit Path, Symbol and Source separately, apply language and directory filters, use Clear, and check that typing alone sends no search. Verify case rules, first stored-text match per file and scoped empty results. | Indexed snapshot and published run with known fixtures. |
+| Check unavailable Symbol without a published run and visible partial coverage, including on zero matches. | Snapshot without a published run and a partial published run. |
+| Paginate and check duplicate prevention and cursor termination. Change snapshot, query or run during pending requests and confirm obsolete results or ranges never appear. | More than one page, two snapshots, two published runs or a controllable run change, and controllable delays. |
+| Open a result in an unopened directory. Check no highlight for Path, exclusive declaration and literal ranges for Symbol and Source, and scroll to the correct line. | Nested file with known evidence, published run and a Unicode/CRLF fixture. Use a controlled invalid range to verify the evidence notice. |
+| At mobile width, open a result to reveal Source, return to Results, and verify retained list/page scroll, selection and a practical keyboard focus target. Inspect visible focus and status announcements. | Running mobile-width view and a scrolled result list. |
+| Exercise initial and continuation loading, capacity/unavailability, file failures and their retries. Inspect console and network errors, failed requests, stale responses and cancellations. | Indexed snapshot and controlled delayed, failed or interrupted responses. |
+
+## M7.4.6A targeted owner-assisted retest
+
+Use the same running development application and indexed RepoCompass snapshot.
+
+1. Open Dependency, confirm the default React Flow credit is visible and legible, and repeat in expanded graph view. Check the console for the attribution warning and verify the ordinary graph controls still work.
+2. In Search, use a query with multiple pages, such as Source `function` on the accepted snapshot. Use Tab to focus **Load more** and Enter to activate it through the final page. Check that focus stays on the pending control, then moves to the first new result when the last page arrives. Press Tab to confirm the next result follows in order. If a controlled continuation returns only duplicates, check that focus moves to the Results heading.
+3. Repeat the final-page action and move focus to a filter, a result preview, or another workspace before it completes. Confirm the late page leaves focus where the user moved it. If the fixture allows a failed or cancelled continuation, check that the final-page handoff does not run and that retry remains available after a failure.
+4. At mobile width, open a result and return to Results. Verify the query, result order, list position and selected-result focus. Repeat from both sides of the responsive breakpoint when possible.
+
+The owner-assisted M7.4.5 checks and the runtime failure before automated navigation are recorded in the [Evidence Pack](EVIDENCE_PACK.md#m745-browser-acceptance-2026-12-15). The targeted retest and independent review closure remain pending.
+
+
+### M7.4.7 feature-branch delivery
+
+The owner authorized feature-branch delivery while accepting the remaining validation caveats. The 13 owner-assisted M7.4.5 checks cover the earlier Search implementation and do not verify the M7.4.6A remediation. The independent review findings and offline remediation results remain recorded in the Evidence Pack. Independent review closure, automated computer-use validation, the targeted attribution and pagination-focus retests, browser diagnostics, and runtime model verification remain pending.

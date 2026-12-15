@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   copySourceText,
   MAX_HIGHLIGHTED_SOURCE_BYTES,
@@ -8,29 +8,31 @@ import {
   type FileNode,
 } from "../lib/client/file-explorer";
 import { SyntaxHighlightedCode } from "./syntax-highlighted-code";
-import { splitSourceLines } from "../lib/client/source-highlight";
+import { sourceLineBreak } from "../lib/client/source-highlight";
 
-export function SourceCodeViewer({ file, phase, content, error, onRetry, highlightRange = null }: {
+export function SourceCodeViewer({ file, phase, content, error, onRetry, highlightRange = null, revealKey }: {
   file: FileNode;
   phase: "idle" | "loading" | "ready" | "error";
   content: string | null;
   error: string | null;
   onRetry(): void;
+  revealKey?: string;
   highlightRange?: { start: number; end: number } | null;
 }) {
+  const title = useId();
   const [copyMessage, setCopyMessage] = useState("");
   const viewerRef = useRef<HTMLElement | null>(null);
   const pathSegments = file.path.split("/");
-  const lineCount = content === null ? 0 : Math.max(1, content.split("\n").length);
+  const lineCount = content === null ? 0 : Math.max(1, content.split(sourceLineBreak).length);
   const contentBytes = content === null ? 0 : new TextEncoder().encode(content).length;
   const canHighlight = file.language !== null && content !== null &&
     contentBytes <= MAX_HIGHLIGHTED_SOURCE_BYTES && lineCount <= MAX_NUMBERED_SOURCE_LINES;
   const longFile = content !== null && lineCount > MAX_NUMBERED_SOURCE_LINES;
   useEffect(() => {
-    if (!highlightRange) return;
+    if (!highlightRange || revealKey === "hidden") return;
     const mark = viewerRef.current?.querySelector(".symbol-range-highlight");
     mark?.scrollIntoView({ block: "center", inline: "nearest" });
-  }, [highlightRange, content]);
+  }, [highlightRange, content, revealKey]);
 
   async function copySource() {
     if (content === null) return;
@@ -42,7 +44,7 @@ export function SourceCodeViewer({ file, phase, content, error, onRetry, highlig
     setCopyMessage(copied ? "Source copied to clipboard." : "Could not copy source. Select and copy the text instead.");
   }
 
-  return <article ref={viewerRef} className="source-viewer" aria-labelledby="source-file-title">
+  return <article ref={viewerRef} className="source-viewer" aria-labelledby={title}>
     <header className="source-viewer-header">
       <div className="source-file-heading">
         <nav className="file-breadcrumbs" aria-label="File path">
@@ -51,7 +53,7 @@ export function SourceCodeViewer({ file, phase, content, error, onRetry, highlig
             <span>{segment}</span>
           </li>)}</ol>
         </nav>
-        <h2 id="source-file-title">{file.name}</h2>
+        <h2 id={title}>{file.name}</h2>
       </div>
       <button className="button button-secondary copy-source-button" type="button" onClick={() => void copySource()} disabled={content === null}>
         <span aria-hidden="true">▢</span> Copy source
@@ -74,25 +76,10 @@ export function SourceCodeViewer({ file, phase, content, error, onRetry, highlig
         {longFile ? "Line numbers are hidden for this very long file." : file.language ? "Showing plain text to keep this file responsive." : "No syntax highlighter is available for this language; showing plain text."}
       </p>}
       <div className="source-code-scroll" role="region" tabIndex={0} aria-label="Read-only source code; scroll horizontally to view long lines">
-        {highlightRange ? <HighlightedRangeCode key={`${file.fileId}:${highlightRange.start}:${highlightRange.end}`} content={content} range={highlightRange} /> : canHighlight ? <SyntaxHighlightedCode key={file.fileId} code={content} language={file.language!} /> :
-          lineCount <= MAX_NUMBERED_SOURCE_LINES ? <PlainNumberedCode content={content} /> : <pre className="source-plain-large"><code>{content}</code></pre>}
+        <SyntaxHighlightedCode key={file.fileId} code={content} language={canHighlight ? file.language : null} range={highlightRange} />
       </div>
     </>}
   </article>;
-}
-
-function HighlightedRangeCode({ content, range }: { content: string; range: { start: number; end: number } }) {
-  const lines = splitSourceLines(content, range.start, range.end);
-  return <pre className="source-code-plain" aria-label="Read-only source code with selected symbol highlighted"><code>{lines.map(({ number, text, segments }) =>
-    <span className="source-line" key={number}><span className="line-number" aria-hidden="true">{number}</span><span className="line-content">{segments.map((segment, index) => segment.highlighted ? <mark className="symbol-range-highlight" key={index}>{segment.text}</mark> : <span key={index}>{segment.text || (!text ? "\u00a0" : "")}</span>)}</span></span>
-  )}</code></pre>;
-}
-
-function PlainNumberedCode({ content }: { content: string }) {
-  const lines = content.split("\n");
-  return <pre className="source-code-plain" aria-label="Read-only source code"><code>{lines.map((line, index) => <span className="source-line" key={index}>
-    <span className="line-number" aria-hidden="true">{index + 1}</span><span className="line-content">{line || "\u00a0"}</span>
-  </span>)}</code></pre>;
 }
 
 function formatBytes(bytes: number): string {

@@ -15,21 +15,20 @@ export function splitSourceRange(source: string, start: number, end: number): So
   return segments;
 }
 
-/** Split source without normalizing CRLF so every segment retains its UTF-16 source offset. */
+export const sourceLineBreak = /\r\n|[\r\n\u2028\u2029]/g;
+
+/** Compute visible line segments against the original UTF-16 offsets. */
 export function splitSourceLines(source: string, start: number, end: number): HighlightedSourceLine[] {
-  const valid = Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end >= start && start <= source.length;
+  const valid = Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end > start;
   let offset = 0;
-  return source.split("\n").map((text, index) => {
-    const lineStart = offset;
-    const lineEnd = lineStart + text.length;
-    offset = lineEnd + 1;
-    const localStart = valid ? Math.max(0, Math.min(text.length, start - lineStart)) : text.length;
-    const localEnd = valid ? Math.max(localStart, Math.min(text.length, end - lineStart)) : localStart;
-    const segments: SourceHighlightSegment[] = [];
-    if (localStart) segments.push({ text: text.slice(0, localStart), highlighted: false });
-    if (localEnd > localStart) segments.push({ text: text.slice(localStart, localEnd), highlighted: true });
-    if (localEnd < text.length) segments.push({ text: text.slice(localEnd), highlighted: false });
-    if (segments.length === 0) segments.push({ text, highlighted: false });
+  return source.split(sourceLineBreak).map((text, index, lines) => {
+    const localStart = Math.max(0, start - offset);
+    const localEnd = Math.min(text.length, end - offset);
+    offset += text.length;
+    if (index < lines.length - 1) offset += source.startsWith("\r\n", offset) ? 2 : 1;
+    const segments = valid && localEnd > localStart
+      ? splitSourceRange(text, localStart, localEnd)
+      : [{ text, highlighted: false }];
     return { number: index + 1, text, segments };
   });
 }

@@ -9,6 +9,7 @@ import {
   type DirectoryState,
   type ExplorerState,
   type FileNode,
+  type PinnedFile,
   type FileTreeNode,
   type SnapshotSummary,
 } from "../lib/client/file-explorer";
@@ -22,10 +23,17 @@ import {
 import { SourceCodeViewer } from "./source-code-viewer";
 import { CopyCommitSha } from "./copy-commit-sha";
 import { AnalysisWorkbench } from "./analysis-workbench";
+import { useAnalysisContext } from "./use-analysis-context";
+import { RepositorySearch } from "./repository-search";
+import { useRepositorySearch } from "./use-repository-search";
 
 const INITIAL_EXPLORER_STATE = initialExplorerState();
 
 export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: { repositoryId: string; initialSnapshotId?: string | null }) {
+  return <RepositoryExplorerSession key={`${repositoryId}:${initialSnapshotId ?? ""}`} repositoryId={repositoryId} initialSnapshotId={initialSnapshotId} />;
+}
+
+function RepositoryExplorerSession({ repositoryId, initialSnapshotId }: { repositoryId: string; initialSnapshotId: string | null }) {
   const [repository, setRepository] = useState<ClientRepository | null>(null);
   const [repositoryError, setRepositoryError] = useState("");
   const [explorer, setExplorer] = useState<ExplorerState>(INITIAL_EXPLORER_STATE);
@@ -34,7 +42,7 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [snapshotChoice, setSnapshotChoice] = useState(initialSnapshotId ?? "latest");
-  const [workspaceMode, setWorkspaceMode] = useState<"code" | "dependencies">("code");
+  const [workspaceMode, setWorkspaceMode] = useState<"code" | "dependencies" | "search">("code");
   const [fileNavigationCollapsed, setFileNavigationCollapsed] = useState(false);
   const [graphSelectedFileId, setGraphSelectedFileId] = useState<string | null>(null);
   const [highlightRange, setHighlightRange] = useState<{ start: number; end: number } | null>(null);
@@ -42,6 +50,15 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
   const historyController = useRef<AbortController | null>(null);
   const historyGeneration = useRef(0);
   const historyLoadingLock = useRef(false);
+  const snapshotId = explorer.snapshot?.id ?? null;
+  const analysis = useAnalysisContext(repositoryId, snapshotId);
+  const searchScope = { repositoryId, snapshotId, analysisRunId: analysis.run?.id ?? null };
+  const search = useRepositorySearch(searchScope);
+  const readSearchFile = useCallback(async (pin: PinnedFile, signal: AbortSignal) => {
+    const instance = controller.current;
+    return instance ? instance.readPinnedFile(pin, signal) :
+      { ok: false as const, code: "scope_unavailable", message: "The selected snapshot is unavailable." };
+  }, []);
 
   async function loadHistory(cursor: string | null, suppliedController?: AbortController) {
     if (suppliedController?.signal.aborted) return;
@@ -150,6 +167,7 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
       {explorer.phase === "ready" && <nav className="explorer-mode-switch" aria-label="Repository exploration modes">
         <button type="button" aria-current={workspaceMode === "code" ? "page" : undefined} onClick={() => setWorkspaceMode("code")}>Code explorer</button>
         <button type="button" aria-current={workspaceMode === "dependencies" ? "page" : undefined} onClick={() => { if (!graphSelectedFileId && explorer.selectedFile) setGraphSelectedFileId(explorer.selectedFile.fileId); setWorkspaceMode("dependencies"); }}>Dependency explorer</button>
+        <button type="button" aria-current={workspaceMode === "search" ? "page" : undefined} onClick={() => setWorkspaceMode("search")}>Search</button>
       </nav>}
 
       {explorer.phase === "loading" && <div className="state-panel explorer-loading" role="status"><span className="spinner" aria-hidden="true" /> Resolving successful snapshot…</div>}
@@ -164,15 +182,18 @@ export function RepositoryExplorer({ repositoryId, initialSnapshotId = null }: {
             {explorer.selectedFile ? <SourceCodeViewer file={explorer.selectedFile} phase={explorer.content.phase} content={explorer.content.value?.file.content ?? null} error={explorer.content.message} onRetry={() => explorer.selectedFile && controller.current?.selectFile(explorer.selectedFile)} highlightRange={highlightRange} /> : <div className="source-empty" role="status"><span className="source-empty-icon" aria-hidden="true">⌘</span><h2>Select a file</h2><p>Choose a file from the pinned snapshot to inspect its contents.</p></div>}
           </section>
         </div>
-        <AnalysisWorkbench key={`${repositoryId}:${explorer.snapshot?.id ?? "none"}`} repositoryId={repositoryId} snapshotId={explorer.snapshot?.id ?? null} selectedFile={explorer.selectedFile}
+        <AnalysisWorkbench key={`${repositoryId}:${explorer.snapshot?.id ?? "none"}`} repositoryId={repositoryId} snapshotId={explorer.snapshot?.id ?? null} selectedFile={explorer.selectedFile} analysis={analysis}
           onOpenFile={(fileId, path) => { setHighlightRange(null); controller.current?.selectFileById(fileId, path); }}
           onOpenEvidence={(fileId, path, range) => { setHighlightRange(range); controller.current?.selectFileById(fileId, path); }} onHighlightSymbol={setHighlightRange} />
-      </> : <div className={`dependency-explorer-layout ${fileNavigationCollapsed ? "navigation-collapsed" : ""}`}>
+      </> : workspaceMode === "dependencies" ? <div className={`dependency-explorer-layout ${fileNavigationCollapsed ? "navigation-collapsed" : ""}`}>
         <FileTreePanel collapsed={fileNavigationCollapsed} onToggleCollapsed={() => setFileNavigationCollapsed((value) => !value)} graphMode state={explorer} historyError={historyError} historyCursor={historyCursor} historyLoading={historyLoading} onLoadHistory={() => void loadHistory(historyCursor)} onSelect={(file) => { setHighlightRange(null); setGraphSelectedFileId(file.fileId); controller.current?.selectFile(file); }} onToggle={(path) => controller.current?.toggleDirectory(path)} onLoadMore={(path) => controller.current?.loadMore(path)} onRetry={(path) => controller.current?.retryDirectory(path)} />
-        <AnalysisWorkbench key={`${repositoryId}:${explorer.snapshot?.id ?? "none"}:graph`} graphOnly graphSelectedFileId={graphSelectedFileId} onSelectGraphFile={setGraphSelectedFileId} repositoryId={repositoryId} snapshotId={explorer.snapshot?.id ?? null} selectedFile={explorer.selectedFile}
+        <AnalysisWorkbench key={`${repositoryId}:${explorer.snapshot?.id ?? "none"}:graph`} graphOnly graphSelectedFileId={graphSelectedFileId} onSelectGraphFile={setGraphSelectedFileId} repositoryId={repositoryId} snapshotId={explorer.snapshot?.id ?? null} selectedFile={explorer.selectedFile} analysis={analysis}
           onOpenFile={(fileId, path) => { setHighlightRange(null); controller.current?.selectFileById(fileId, path); setWorkspaceMode("code"); }}
           onOpenEvidence={(fileId, path, range) => { setHighlightRange(range); controller.current?.selectFileById(fileId, path); setWorkspaceMode("code"); }} onHighlightSymbol={setHighlightRange} />
-      </div>}
+      </div> : null}
+      <div hidden={workspaceMode !== "search"}>
+        <RepositorySearch scope={searchScope} search={search} analysis={analysis} readFile={readSearchFile} active={workspaceMode === "search"} />
+      </div>
       </>}
     </section>
   );

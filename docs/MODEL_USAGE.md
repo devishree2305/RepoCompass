@@ -155,3 +155,21 @@ These events are not counts of unique tasks or completed reviews, and the auto-r
 ### M7.3 delivery preparation
 
 The owner selected GPT-6 Luna / Light for this documentation and delivery-preparation task; runtime verification is pending. The intended selection strategy uses High for complex SQL and performance investigation, Medium for bounded implementation corrections, skill creation and independent reviews, and Light for routine documentation and delivery preparation. These are owner-selected task settings, with timestamp alignment treated as supporting evidence rather than conclusive task attribution.
+
+### M7.4 owner-selected task settings
+
+The owner supplied these task selections. Runtime verification remains pending. The earlier aggregate and owner-supplied runtime records do not establish these task-to-turn mappings.
+
+| Date and task | Owner-selected model and effort | Capability and outcome |
+| --- | --- | --- |
+| December 14, M7.4.1 | GPT-6.1 Terra / Medium | Read-only exploration and planning for Search integration. |
+| December 14, M7.4.2 | GPT-6.1 Terra / Medium | Invoked image generation for desktop and mobile design proposals. The owner approved the direction and corrected unsupported navigation and editor controls. |
+| December 14, two initial implementation attempts | GPT-6.1 Terra / Medium | The attempts ended before source edits. The normal runner reported a setup refresh error and supported elevation succeeded. |
+| December 14, M7.4.3A | GPT-6.2 Sol / Medium | Fresh thread and narrowed foundation scope. Implemented shared analysis context, typed client and persistent controller. Passed 72 focused tests across nine files. |
+| December 15, M7.4.3B | GPT-6.2 Sol / Medium | Implemented the desktop and mobile workspace and pinned preview. Passed 92 focused tests across 12 files. |
+| December 15, M7.4.3C | GPT-6.2 Sol / Medium | Inspected integration boundaries, added focused regressions, ran offline verification and consolidated documentation and browser acceptance criteria. See Evidence Pack Stage 4 for results. |
+| December 15, M7.4.5 computer-use attempts and recovery check | GPT-6.1 Terra / Medium | Owner-selected. Invoked Unified Computer Use and attempted Chrome, the in-app browser and Windows Computer Use. Errors blocked navigation before and after kernel resets and an application restart. The owner assisted with manual browser acceptance. |
+| December 15, M7.4.6 independent review | GPT-6.2 Sol / Medium | Owner-selected. Discovered and invoked `repocompass-review`. Read-only review returned changes required for attribution, pagination focus and milestone evidence. |
+| December 15, M7.4.6A remediation | GPT-6.2 Sol / Medium | Owner-selected. Restored default attribution, implemented final-page focus management, and reconciled browser and capability evidence. Runtime metadata remains unverified. |
+
+The owner narrowed the implementation scope and changed the model selection to troubleshoot the interrupted attempts. The cause of the interruptions remains unestablished.

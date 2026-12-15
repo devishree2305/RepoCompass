@@ -46,6 +46,13 @@ export interface FileContent {
   file: FileNode & { content: string };
 }
 
+export interface PinnedFile {
+  repositoryId: string;
+  snapshotId: string;
+  fileId: string;
+  path: string;
+}
+
 export interface DirectoryState {
   expanded: boolean;
   children: FileTreeNode[];
@@ -319,6 +326,30 @@ export function createFileExplorerController(options: ExplorerControllerOptions)
     void requestDirectory("", null);
   }
 
+  async function readPinnedFile(pin: PinnedFile, signal: AbortSignal): Promise<ExplorerApiResult<FileContent>> {
+    const aborted = { ok: false, code: "aborted", message: "Request cancelled." } as const;
+    if (disposed || signal.aborted) return aborted;
+    if (!pinnedSnapshotId || !sameUuid(pin.snapshotId, pinnedSnapshotId) ||
+        !sameUuid(pin.repositoryId, options.repositoryId) || !isUuid(pin.fileId) || !isSafeRelativePath(pin.path)) {
+      return { ok: false, code: "invalid_request", message: "This file is not part of the selected snapshot." };
+    }
+
+    const requestGeneration = generation;
+    try {
+      const result = await fetchContent(options.repositoryId, pin.fileId, pinnedSnapshotId, signal);
+      if (disposed || signal.aborted || generation !== requestGeneration) return aborted;
+      if (!result.ok) return result;
+      if (!sameUuid(result.value.repositoryId, pin.repositoryId) || !sameUuid(result.value.snapshot.id, pin.snapshotId) ||
+          !sameUuid(result.value.file.fileId, pin.fileId) || result.value.file.path !== pin.path) {
+        return { ok: false, code: "invalid_response", message: "This file is not part of the selected snapshot." };
+      }
+      return result;
+    } catch {
+      if (disposed || signal.aborted || generation !== requestGeneration) return aborted;
+      return { ok: false, code: "network_error", message: "File content could not be loaded. Please retry." };
+    }
+  }
+
   return {
     getState: () => state,
     start() { reset(requestedSnapshotId); },
@@ -370,26 +401,26 @@ export function createFileExplorerController(options: ExplorerControllerOptions)
         publish();
       });
     },
+    readPinnedFile,
     selectFileById(fileId: string, expectedPath: string) {
       const snapshotId = pinnedSnapshotId;
       if (!snapshotId || disposed || !isUuid(fileId) || !isSafeRepoPath(expectedPath)) return;
       contentController?.abort();
-      const controller = new AbortController(); contentController = controller;
-      const requestGeneration = generation;
-      state = { ...state, selectedFile: null, content: { phase: "loading", value: null, message: null } }; publish();
-      void fetchContent(options.repositoryId, fileId, snapshotId, controller.signal).then((result) => {
-        if (disposed || controller.signal.aborted || generation !== requestGeneration || contentController !== controller) return;
+      const controller = new AbortController();
+      contentController = controller;
+      state = { ...state, selectedFile: null, content: { phase: "loading", value: null, message: null } };
+      publish();
+      const pin = { repositoryId: options.repositoryId, snapshotId, fileId, path: expectedPath };
+      void readPinnedFile(pin, controller.signal).then((result) => {
+        if (disposed || controller.signal.aborted || contentController !== controller) return;
         contentController = null;
-        if (!result.ok || !sameUuid(result.value.snapshot.id, snapshotId) || result.value.file.fileId !== fileId || result.value.file.path !== expectedPath) {
-          state = { ...state, content: { phase: "error", value: null, message: result.ok ? "This file is not part of the selected snapshot." : result.message } };
+        if (!result.ok) {
+          state = { ...state, content: { phase: "error", value: null, message: result.message } };
         } else {
           const file = { ...result.value.file, type: "file" as const, name: basename(result.value.file.path) };
           state = { ...state, selectedFile: file, content: { phase: "ready", value: result.value, message: null } };
         }
         publish();
-      }).catch(() => {
-        if (disposed || controller.signal.aborted || generation !== requestGeneration || contentController !== controller) return;
-        contentController = null; state = { ...state, content: { phase: "error", value: null, message: "File content could not be loaded. Please retry." } }; publish();
       });
     },
     clearSelection() {
@@ -483,7 +514,7 @@ function isFileTreeNode(value: unknown, parentPath: string): value is FileTreeNo
     Number(value.sizeBytes) >= 0 && typeof value.isEntryPoint === "boolean";
 }
 
-function isSafeRelativePath(path: string): boolean {
+export function isSafeRelativePath(path: string): boolean {
   return path.length > 0 && path.length <= 1_024 && !path.startsWith("/") && !path.includes("\\") &&
     !/[\u0000-\u001f\u007f-\u009f]/.test(path) && path.split("/").every((part, index) =>
       part !== "" && part !== "." && part !== ".." && !(index === 0 && /^[a-z]:/i.test(part)));
