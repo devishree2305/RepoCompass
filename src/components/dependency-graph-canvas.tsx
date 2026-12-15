@@ -130,7 +130,7 @@ function GraphFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, onSelect,
   }, [flow, nodeIds, nodes.length]);
   return <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
     onNodeClick={(_, node) => onSelect(node.id)} fitView fitViewOptions={{ padding: .16, maxZoom: 1 }} minZoom={.12} maxZoom={2.4} nodesDraggable nodesConnectable={false} edgesFocusable
-    aria-label="Repository dependency graph. Use arrow keys to move between nodes, plus and minus to zoom, and zero to fit the view." proOptions={{ hideAttribution: true }}>
+    aria-label="Repository dependency graph. Use arrow keys to move between nodes, plus and minus to zoom, and zero to fit the view.">
     <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#263548" />
     <Controls showInteractive={false} position="bottom-left" aria-label="Graph zoom controls" />
     <MiniMap pannable zoomable nodeColor={(node) => node.selected ? "#75a9ff" : node.data.cycle ? "#d97b84" : "#526b85"} maskColor="rgba(7, 12, 18, 0.72)" aria-label="Graph minimap" />

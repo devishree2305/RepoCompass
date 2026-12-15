@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   emptyGraphRequestState,
@@ -36,4 +37,10 @@ describe("analysis workbench request state", () => {
     resetCursorHistory(seen);
     expect(seen.has("cursor-a")).toBe(false);
   });
+});
+
+it("keeps default React Flow attribution enabled on the dependency canvas", () => {
+  const canvas = readFileSync(new URL("./dependency-graph-canvas.tsx", import.meta.url), "utf8");
+  expect(canvas).toContain("<ReactFlow");
+  expect(canvas).not.toMatch(/hideAttribution\s*:\s*true\b/);
 });

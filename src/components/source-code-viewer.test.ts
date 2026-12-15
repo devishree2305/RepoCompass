@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { SourceCodeViewer } from "./source-code-viewer";
 import { SyntaxHighlightedCode } from "./syntax-highlighted-code";
-import type { FileNode } from "../lib/client/file-explorer";
+import { MAX_NUMBERED_SOURCE_LINES, type FileNode } from "../lib/client/file-explorer";
 
 const selectedFile: FileNode = {
   type: "file", fileId: "123e4567-e89b-42d3-a456-426614174003", name: "index.ts", path: "src/index.ts",
@@ -71,5 +71,19 @@ describe("source code viewer", () => {
     const fallback = renderToStaticMarkup(createElement(SyntaxHighlightedCode, { code: "plain <text>", language: "unknown" }));
     expect(fallback).toContain("plain &lt;text&gt;");
     expect(fallback).not.toContain("<text>");
+  });
+
+  it("keeps UTF-16 evidence visible without line rows in a very long file", () => {
+    const prefix = "line\r\n".repeat(MAX_NUMBERED_SOURCE_LINES) + "😀";
+    const content = prefix + "<evidence>\r\n";
+    const viewer = renderToStaticMarkup(createElement(SourceCodeViewer, {
+      file: selectedFile, phase: "ready", content, error: null, onRetry: () => undefined,
+      highlightRange: { start: prefix.length, end: prefix.length + "<evidence>".length },
+    }));
+
+    expect(viewer).toContain("Line numbers are hidden");
+    expect(viewer).toContain('class="source-plain-large"');
+    expect(viewer).not.toContain('class="source-line"');
+    expect(viewer).toContain('<mark class="symbol-range-highlight">&lt;evidence&gt;</mark>');
   });
 });

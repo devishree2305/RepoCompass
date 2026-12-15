@@ -8,7 +8,7 @@ Model usage and verification limits are tracked in `docs/MODEL_USAGE.md`. This E
 
 - **Project:** RepoCompass
 - **Objective:** Help developers understand undocumented and unfamiliar repositories.
-- **MVP target:** Public GitHub ingestion; file and directory exploration; language and entry-point detection; JavaScript/TypeScript import and dependency mapping; search and indexing progress; evidence-grounded file and module explanations. M6.4 integrates versioned JavaScript/TypeScript analysis into the indexing worker and M6.5 exposes read-only analysis APIs; M6.6 delivered the analysis UI. Search and AI explanations remain planned.
+- **MVP target:** Public GitHub ingestion; file and directory exploration; language and entry-point detection; JavaScript/TypeScript import and dependency mapping; search and indexing progress; evidence-grounded file and module explanations. M6.4 integrates versioned JavaScript/TypeScript analysis into the indexing worker and M6.5 exposes read-only analysis APIs; M6.6 delivered the analysis UI. M7.4 implements the Search workspace. AI explanations remain planned.
 - **Approved stack:** Next.js, React, TypeScript, Node.js, PostgreSQL.
 - **Runtime constraint:** The in-process indexing runner requires a persistent Node.js runtime.
 - **Provider decision:** AI explanations use a replaceable provider interface; no provider is selected yet.
@@ -41,7 +41,9 @@ One summary row per calendar day, based on dated lifecycle evidence and availabl
 | 2026-12-10 | Analysis persistence, worker, and CI | Investigated PostgreSQL fixture/type failures, completed versioned analysis persistence and worker integration, and established hosted CI. | Build, Test, Review, Document, Ship, Automate | Stages 3–8; M6.3/M6.4 and CI records. |
 | 2026-12-11 | Analysis read APIs and optional GitHub authentication | Implemented and validated snapshot-pinned analysis APIs and optional server-side GitHub authentication; recorded user-run database/API outcomes separately. | Plan, Build, Test, Review, Document, Ship | Stages 2–7; M6.5/M6.5.1 records and PRs #1–2. |
 | 2026-12-12 | Analysis explorer and graph redesign | Built a graph-focused analysis explorer, corrected response and request-state defects, and merged M6.6 through PR #3 with hosted CI evidence. | Build, Test, Review, Document, Ship | Stages 3–7; PR #3 and its review/CI records. |
-| 2026-12-13 | M6.7 review and evidence reconciliation | Reviewed analysis hardening, deferred alias support on technical grounds, reconciled model attribution using aggregate session evidence, and continued documentation review. | Review, Document, Ship | Stage 5–7; PR #4, `docs/MODEL_USAGE.md`, and current audit. |
+| 2026-12-13 | M6.7 review and M7.1–M7.3 search | Reviewed analysis hardening, reconciled model and lifecycle evidence, designed search, validated and shipped M7.2, then implemented stored-text search and prepared the M7.3 benchmark. | Understand, Plan, Build, Test, Review, Document, Ship | PR #4, owner-run M7.2 PostgreSQL results, commits `dda5dd3` and `fb785df`, and [search design](REPOSITORY_SEARCH.md). |
+| 2026-12-14 | M7.3 performance acceptance and M7.4 planning, design and foundation | Corrected benchmark queries and diagnostics, created and invoked the review skill, and recorded the owner's passing M7.3 acceptance. Inspected the explorer, generated desktop and mobile proposals, and delivered M7.4.3A after two interrupted attempts. | Understand, Plan, Build, Test, Review, Document | Stages 1–6 and [benchmark measurements](REPOSITORY_SEARCH.md). |
+| 2026-12-15 | M7.4 workspace, validation, review and remediation | Implemented the Search workspace and verified it offline. Computer use stopped before navigation. The owner passed 13 manual checks and reported an attribution warning. The independent review identified three findings, followed by targeted remediation. Browser retesting and independent review closure remain pending. The owner authorized feature-branch delivery with these caveats; M7.4.7 records the commit and push. | Build, Test, Review, Document | Stages 3–6 and [browser checklist](REPOSITORY_SEARCH.md#m745-browser-acceptance-checklist). |
 
 ## Stage 1 — Understand
 
@@ -56,6 +58,10 @@ Establish the problem, intended users, repository-understanding workflow, constr
 | 2026-12-02 | Define RepoCompass as a tool for understanding undocumented and unfamiliar repositories; identify Repository Understanding as the first feature. Refine the proposal to fit the one-month challenge. | Conversational product analysis and planning. | Focus on public GitHub repositories and an achievable Repository Understanding MVP. Support JavaScript and TypeScript first; keep execution-flow tracing, architecture diagrams, characterization-test assistance, and bug investigation as future directions. | User's initial project brief and approved MVP refinements recorded in the project and scope section above. |
 | 2026-12-08 | Review the approved M6.0 architecture and M6.1 parser-feasibility brief before implementation. | Read-only repository/document inspection and installed Next.js deployment documentation review. | Confirmed analysis reads must pin both snapshot and analysis-run IDs; dependencies need an accessible list before a lightweight graph; existing entry-point detection is absent; aliases are optional JSON-only stretch; syntactic references are not necessarily runtime dependencies; resource limits remain provisional. | M6.1 user-provided prompt and the existing architecture, plan, migration, parser dependencies, and Next.js output tracing/server external-package documentation. |
 | 2026-12-09 | Begin the M6.2 implementation for bounded symbol extraction, module references, and dependency resolution. | Reviewed project guidance, parser implementation, schema, and prior M6.1 boundaries; designed the implementation to remain in-memory and snapshot-manifest scoped. | Preserve syntactic rather than semantic claims, explicitly classify ambiguity/unsupported references, account for skipped source files, and defer persistence/API/UI and entry-point inference. | M6.2 user request; implementation and tests under `src/lib/analysis/`. |
+| 2026-12-13 | Inspect repository search feasibility. | Reviewed migrations, indexed content, parser coverage, read APIs, worker bounds and source navigation. | Stored text can serve non-parser languages. Symbol evidence requires a published run within the selected successful snapshot. | [M7.1 assessment](REPOSITORY_SEARCH.md) |
+| 2026-12-14 | M7.4.1 read-only UI understanding and planning. | Inspected the existing explorer workspaces and Search contract. | Reuse explorer context, analysis run selection and the source viewer. Plan desktop and mobile Search around existing navigation and API behavior. | M7.4.1 task and approved design inputs. |
+| 2026-12-14 | Implement M7.4.3A search foundations. | Inspected the existing explorer, monitor, search contract, and installed Next.js guidance. | The explorer owns published run selection. Path and Source requests pin a successful snapshot. Symbol requests also pin a published run. | M7.4.3A implementation request. |
+
 
 ### Implementation, tests, reviews, deployment, automation
 
@@ -78,12 +84,17 @@ Turn the approved scope into architecture, milestones, constraints, and a review
 | 2026-12-10 | Plan M6.4 analysis worker integration using M6.1–M6.3 components. | Existing worker, lock ownership, parser, persistence, migration, and test inspection; bounded lifecycle and fairness design. | Reuse the persistent indexing process and advisory lock; reconcile successful snapshots idempotently, alternate indexing/analysis claims, parse only successful snapshot content from PostgreSQL, cap attempts and resources, preserve prior publications, and account for every source path. No new schema, dependency, service, API, or UI. | M6.4 user request; `src/lib/indexing/worker.ts`; `src/lib/analysis/persistence.ts`; architecture and implementation plan. |
 | 2026-12-11 | Plan M6.5 production read APIs for versioned analysis results. | Inspected the actual migration, analysis persistence/worker/graph code, existing Next.js read routes and keyset cursors; reviewed the installed Next.js Route Handler guide. | Add snapshot/run-pinned status discovery, symbols, directional file references, and a bounded derived graph. Reuse existing PostgreSQL indexes and generic no-store errors; keep published-result reads separate from active-run status; no schema, dependency, UI, DB connection, or external request. | M6.5 user task and approved M6.5 implementation request; migration 0002, existing API conventions, and architecture plan. |
 | 2026-12-11 | Plan M6.5.1 optional GitHub API authentication. | Reviewed the GitHub client, worker request creation, timeout/rate-limit handling, environment conventions, and security boundaries. | Read a nonempty `GITHUB_TOKEN` only in the server-side fixed-host client and send it as a Bearer header; preserve unauthenticated access when absent; keep redirects rejected, quota errors sanitized, and worker concurrency unchanged. No schema/dependency/route redesign. | M6.5.1 user request; `src/lib/github/client.ts`; existing rate-limit behavior and worker concurrency. |
+| 2026-12-13 | Design M7.1 repository search. | Compared PostgreSQL search methods and designed scoped queries, ranking, evidence, limits and tests. | Owner approved the architecture with path/position ranking, UUID anchor lookup, explicit coverage, UTF-16 columns and driver-aware deadline and cleanup rules. The M7.3 authorized database benchmark gates UI work. Query plans and latency remain unmeasured. | [Approved design](REPOSITORY_SEARCH.md) |
 
 ### Open questions and risks
 
 - Stage 3 records the ingestion limits and subsequent TypeScript parser selection.
 - Select a persistent hosting environment during Ship planning; do not assume serverless execution for the in-process runner.
 - Choose an AI provider only when product or operational needs require one.
+
+### M7.4.2 generated Search design proposals (2026-12-14)
+
+Codex invoked image generation for desktop and mobile Search design proposals. The owner approved the desktop split pane and mobile Results / Source navigation and excluded the generated Files, Commits and Branches destinations, editor tabs and close controls. The proposals were generated design artifacts. Layout and interaction verification belongs to browser acceptance.
 
 ## Stage 3 — Build
 
@@ -115,6 +126,7 @@ Implement the approved repository-understanding capabilities while keeping the a
 | 2026-12-07 | Fix the browser repository-submission 403 reported during Milestone 5.4 end-to-end testing. | Inspected submission route, frontend error mapping, security tests, installed Next.js request/URL implementation, and reproduced URL normalization with the installed `NextRequest`. | `NextRequest.url` normalizes `http://127.0.0.1:3001/...` to `http://localhost:3001/...`, while the browser Origin remains the requested loopback authority. The route's direct origin comparison therefore rejects a legitimate same-origin request. The user provided the request URL/status but not the DevTools Origin/Host headers; the cause was reproduced from Next.js behavior and the exact `cross_origin` response mapping. The correction falls back to the direct `Host` header only when Next has normalized the request hostname to `localhost` and the incoming authority is another loopback host. It does not consult forwarded headers, relax non-loopback comparisons, or bypass `Sec-Fetch-Site: cross-site`. | Added regression tests using NextRequest for the normalized same-origin case and cross-origin rejection. Focused tests passed (30/30). Full validation is recorded in Stage 4. |
 | 2026-12-07 | Record user-performed browser retest after the 403 correction. | User-performed browser submission and observation; Codex recorded the reported outcome. | The user reports that `octocat/Spoon-Knife` submitted and indexed successfully: default branch `main`, 3/3 files processed, 100%, status `succeeded`, and a latest successful snapshot available. The recent-repositories list showed both Spoon-Knife and Hello-World. The user did not report visually observing intermediate queued or running states. | User-reported browser evidence; distinct from Codex automated tests. No new database connection or GitHub request was made by Codex. |
 | 2026-12-07 | Implement Milestone 5.5 interactive snapshot-pinned file explorer and source viewer. | Read project guidance, Next.js App Router/client-component docs, existing tree/content APIs and response contracts; added typed client controller, React views, Prism integration, mocked tests, and documentation. | Added `/repositories/{repositoryId}/explore` from the dashboard's successful snapshot action. Root selection resolves once; directory expansion, independent pagination and content reads stay pinned to the snapshot. Explicit switching clears state and aborts obsolete reads. The source viewer uses React text/token nodes, bounded Prism highlighting with plain-text fallback, metadata, line numbers, breadcrumbs and copy feedback. No route/API/schema change. User approved `prism-react-renderer`; the initial sandboxed npm registry attempt failed with EACCES and the approved install retry succeeded. At implementation time no browser validation of the explorer had been reported; a later user-performed check is recorded in Stage 4 below. | New explorer components and client controller under `src/components/`, `src/lib/client/`, and `/repositories/[repositoryId]/explore`; exact changed files and tests are listed in the completion report. |
+| 2026-12-14 | Implement M7.4.3A. | Edited the workspace with the supported elevated runner after the normal runner reported a setup refresh error. | Hoisted published run ownership and reused the current search GET contract. Added a standalone controller for the later Search workspace. | `src/components/use-analysis-context.ts`, `src/lib/client/analysis-context.ts`, `src/lib/client/repository-search.ts`, and `src/lib/client/repository-search-controller.ts`. |
 
 #### Build commands and outcomes
 
@@ -158,6 +170,22 @@ For the professional graph redesign, source inspection confirmed the prior direc
 
 **Final user-performed M6.6 browser acceptance (2026-12-12):** the user confirms all 9/9 checks passed: visual acceptance; full/focused graph; node selection/source navigation; incoming/outgoing dependencies and source evidence; search/test filtering; pan, zoom, minimap, fit/reset; expanded mode; symbol highlighting/snapshot switching; and responsive layout/keyboard navigation. Earlier browser validation had passed 10/10 before the React Flow redesign. The user-reported PostgreSQL integration suite passed 21/21 tests across two files in 3.09 seconds before the final graph refinements; it was not rerun after the redesign. These results are user-performed, not Codex browser/database execution.
 
+### M7.3 source search (2026-12-13)
+
+Extended the existing search route with snapshot-pinned literal source search and UTF-16 evidence. Added persisted text budgets, stored-text coverage, a PostgreSQL fixture and a separate opt-in benchmark harness.
+
+### M7.3 symbol query remediation (2026-12-14)
+
+Moved the symbol name filter and 20,000-row budget ahead of the file join and moved response JSON after the ordered, bounded page. Preserved ASCII folding, rank and cursor ordering, snapshot and run scope, and production timeouts. Added full JSON plan files and a benchmark gate that fails after reporting metrics and attempting fixture cleanup.
+
+The second iteration split the persisted symbol-count guard from text projection, ranked from one literal match position, and moved anchor work into the continuation statement. Diagnostics now record the real service statement phases and repeated page plans alongside planner settings and table statistics.
+
+### M7.4 Search implementation chronology
+
+On December 14, two initial implementation attempts ended without source changes. The normal runner reported a setup refresh error, and supported elevated execution succeeded. The owner opened a fresh thread, narrowed the first delivery to the analysis context, typed client and controller, and selected GPT-6.2 Sol / Medium. Those were troubleshooting decisions. The cause of the interrupted attempts was not established. M7.4.3A then implemented the foundation.
+
+On December 15, M7.4.3B inspected both generated proposals and implemented Search, responsive Results / Source navigation and an independent snapshot-pinned preview. It reused RepoCompass branding and the existing Code and Dependency workspaces. The preview checks UTF-16 evidence against loaded text while preserving CRLF offset accounting. Implementation is in `src/components/repository-search.tsx`, `src/components/use-repository-search.ts`, and `src/lib/client/file-explorer.ts`.
+
 ## Stage 4 — Test
 
 ### Objective
@@ -189,6 +217,7 @@ Show that ingestion, analysis, exploration, search, progress reporting, and evid
 | 2026-12-08 | Revalidate Milestone 5.5 after scroll and response-allowlist review. | Full Vitest suite, ESLint, TypeScript, Next.js production build, and Git diff check. | `npm test` passed 335 tests across 28 files. Lint, typecheck, production build, and `git diff --check` passed; build registers `/repositories/[repositoryId]/explore`. The Prism-containing chunk measured 107,881 bytes raw and 32,993 bytes gzip; this is a measured chunk size, not a baseline delta. The opt-in PostgreSQL suite was not run. User-performed browser verification is recorded separately below. | Codex-run automated checks; no DB connection or GitHub request. |
 | 2026-12-08 | Record the user's initial browser report of explorer scrolling and the CSS correction. | User-reported browser observation and Codex source/CSS inspection, regression test, and validation. | The user reports that the explorer displayed all three indexed Spoon-Knife files, highlighted `index.html`, line numbers, metadata, and the file tree; wheel scrolling over source content did not move the main page, while scrolling over the tree or above the viewer worked. Inspection found `.source-code-scroll` had `overflow:auto`, a 72vh (62vh mobile) maximum height, and `overscroll-behavior: contain`, which blocked vertical scroll chaining when the inner area could not scroll further or had no scroll range. `.explorer-workspace` also used `overflow:hidden` as an intermediate scroll container. The correction changes the workspace to `overflow:clip`, restores vertical overscroll behavior to `auto`, and retains the bounded inner source scroller and horizontal `overflow:auto`. Regression coverage checks the shared wrapper for highlighted/plain text and these CSS properties. At the time, browser retest was pending; the user later reported that it succeeded in the following entry. | User report and verification are distinct from Codex test/build checks. No browser automation or live service was used for the correction. |
 | 2026-12-08 | Record the user-performed Milestone 5.5 explorer and scrolling retest. | User-performed browser verification; Codex recorded the supplied results without independent live access. | The user reports that the explorer displayed all three indexed Spoon-Knife files. Selecting `index.html` showed its HTML source with syntax highlighting, line numbers, file metadata, and selection; source copy worked. The user also reports that the previously observed scroll issue was corrected and successfully retested. This evidence does not establish that nested-directory pagination or switching among multiple successful snapshots was tested. | User-reported browser evidence, separate from Codex automated validation. |
+| 2026-12-14 | Validate the M7.4.3A frontend foundation. | Ran focused Vitest, TypeScript, ESLint on changed source files, and a Git whitespace check. | 72 tests passed across 9 files. Typecheck and focused ESLint passed. | Regressions cover analysis polling and selection, search scope validation, cancellation, stale results, cursor retries and deduplication. |
 
 #### Test and verification commands
 
@@ -366,6 +395,69 @@ The `@/` alias proposal was evaluated and deferred. Correct support needs a boun
 
 Focused Codex tests: `npm test -- src/lib/analysis src/components/analysis-workbench-state.test.ts` passed 104 tests across 9 files. Because this milestone made documentation-only changes and introduced no application-code edits, the full suite, lint, typecheck, and build were not rerun. `git diff --check` is run for the documentation delivery. No PostgreSQL, credentials, `.env.local`, repository build scripts, or external API were accessed.
 
+### M7.2 test and delivery evidence (2026-12-13)
+
+The owner reports an initial 21/22 PostgreSQL result in 3.55 seconds due to fixture extension normalization; the classifier-based correction was followed by 22/22 in 2.61 seconds. After final query and fixture changes, the owner verified 13/13 indexing lifecycle and 9/9 analysis persistence tests (22/22 across two files) in 2.54 seconds at 22:34 IST. Codex ran 32 focused search tests and 512 default tests across 49 files, lint, typecheck, and diff checks. A normal production build passed in an isolated copy without local environment files or DB/token variables; Next.js warned about parent lockfile inference.
+
+### M7.3 offline validation (2026-12-13)
+
+Codex ran 40 focused search tests and 520 default tests across 49 files. The first typecheck and build caught an overly narrow test mock type. After widening the mock type, the focused suite, lint, typecheck and isolated normal production build passed. The build reported the parent workspace-root inference warning.
+
+The owner separately verified 23/23 PostgreSQL integration tests across two files in 2.77 seconds. On December 13 at 23:26:14 IST, the owner ran the benchmark on PostgreSQL 19.0 on Windows. Vitest reported 1/1 in 61.29 seconds, but symbol page timeouts caused the performance gate to fail. All 63 standalone and four concurrent symbol requests timed out. The scope plan took 0.472 ms, the page plan was unavailable, and synthetic indexing advanced through all 20 batches and 200 files. The owner cleared the benchmark variables. See [complete measured p95 and fixture details](REPOSITORY_SEARCH.md).
+
+### M7.3 post-remediation offline validation (2026-12-14)
+
+Codex ran 41 focused search tests and 521 default tests across 49 files. Lint, typecheck, isolated normal production build and `git diff --check` passed. The build reported the parent workspace-root inference warning. The revised SQL, integration fixture and benchmark have not been executed against PostgreSQL.
+
+The owner then captured 23/24 plans in 13.72 seconds. All six first-remediation actual plans ran in 81.995–183.621 ms without temporary spills. A subsequent acceptance run failed in 41.77 seconds with 13 broad first-page or warm cancellations, down from 67. All other search scenarios passed, and synthetic indexing finished 200/200 files. The benchmark JSON was inspected read-only. See [full measurements](REPOSITORY_SEARCH.md).
+
+For the second remediation, Codex passed 43 focused tests, 523 default tests across 49 files, lint, typecheck, the isolated normal production build and `git diff --check`. The build retained the workspace-root inference warning. PostgreSQL integration and performance reruns await the owner.
+
+After the independent review, Codex passed six focused benchmark-settlement tests and 529 default tests across 50 files. Lint, typecheck and the isolated normal production build passed. The build reported the workspace-root inference warning. PostgreSQL and benchmark execution remain owner-run steps.
+
+### M7.3 final owner verification (2026-12-14)
+
+The owner reports 529/529 default tests across 50 files, 23/23 PostgreSQL integration tests, and passing lint, typecheck and isolated production build. Improved diagnostics captured 28/28 execution plans. The separate formal acceptance began at 21:49:55 IST on a freshly recreated and migrated dedicated database, passed 1/1 in 18.50 seconds, and captured 6/6 plans. All 28 scenarios passed. The fixture used 1,000 files, 20 MiB source, maximum 256 KiB per file and 20,000 symbols. Broad warm symbol p95 was 176.2632 ms and maximum scenario p95 was 283.737 ms, below 500 ms. There were no cancellations, unexpected failures or incomplete settlements. Synthetic indexing processed 200/200 files. The owner cleared benchmark variables and confirmed zero rows in all seven application tables. These are owner-reported local synthetic service-level results; deployed HTTP latency and arbitrary repository performance were not measured.
+
+### M7.4 offline validation (2026-12-15)
+
+M7.4.3B passed 92 focused tests across 12 files, typecheck, targeted ESLint and whitespace validation. The owner approved M7.4.3A and M7.4.3B based on their reports.
+
+M7.4.3C added two regressions for a late continuation after same-query resubmission and UTF-16 evidence in the large-file fallback. `npm test -- src/lib/client/repository-search-controller.test.ts src/components/source-code-viewer.test.ts` passed 18 tests across two files. `npm test` passed 581 tests across 54 files, up 52 tests and four files from M7.3. `npm run lint` and `npm run typecheck` passed. `git diff --check` and separate no-index checks of all 11 untracked files passed, with Git line-ending conversion advisories on the tracked diff. The first isolated `npm run build` compiled but could not typecheck because the copy omitted the existing `tests/benchmarks/measurement` module. The corrected `npm run build` passed with Next.js 16.5.0 and Turbopack. It used an isolated copy of the working source, required test and helper files, and existing installed dependencies. Local environment files and database and GitHub token variables were excluded from the build process. The route output included the explorer and search endpoint, with no build warnings.
+
+Offline tests cover markup, state projection and evidence rendering. Browser layout, focus, scrolling and live transitions await M7.4.5. PostgreSQL integration, benchmarks and deployed validation were outside this phase.
+
+### M7.4.5 browser acceptance (2026-12-15)
+
+Codex invoked Unified Computer Use and attempted Chrome, the in-app browser and the Windows Computer Use fallback. The runtime failed before navigation. Observed errors were `windows sandbox failed: helper_unknown_error: setup refresh had errors`, `trusted Node process exited unexpectedly`, and `node_repl kernel exited unexpectedly`. Kernel resets and a Codex application restart did not resolve the failure. These are capability invocation records. Automated browser execution and acceptance remain unverified.
+
+The owner used the existing development application and reported the `devishree2305/RepoCompass` snapshot at `da3df472b51a` with 147 indexed files, all with stored text. The published partial run `efbca276` analyzed 129 of 133 eligible files, skipped four, and published 3,225 symbols and 415 references. The owner supplied screenshots of the application, search modes, filtered results and console in the supervising conversation. Codex did not independently inspect those screenshots. Other interaction results were owner-confirmed.
+
+| Manual check | Owner report |
+| --- | --- |
+| Path search for `repository` | Passed |
+| Symbol search for `search` | Passed |
+| Source search for `function` | Passed |
+| TypeScript filter | Passed |
+| Directory filter `src/app` | Passed |
+| Pagination | Passed |
+| Empty results for `gfcgvi` | Passed |
+| Clear | Passed |
+| Single-character Source query validation | Passed |
+| Workspace persistence and independent file selections | Passed |
+| Mobile responsiveness | Passed |
+| Tablet responsiveness | Passed |
+| General keyboard accessibility | Passed |
+| Console inspection | React Flow attribution warning observed. Seven displayed browser issues had no captured details and remain unverified. |
+
+Browser network diagnostics, a snapshot with no published analysis, controlled 429/503 responses, and deterministic delayed-response scenarios remain unverified. The general responsive and keyboard checks do not establish individual breakpoint transitions or focus restoration. Runtime model metadata remains unverified.
+
+### M7.4.6A offline regression (2026-12-15)
+
+`npm test -- src/components/analysis-workbench-state.test.ts src/components/repository-search.test.ts src/lib/client/repository-search-controller.test.ts` passed 36 tests across three files. The regression assertions cover the attribution setting, continuation control markup, and focus target selection after final pages, duplicates, changed focus or workspace, stale submissions, cancellation and failure. Existing Search pagination and mobile state tests also passed. These checks exercise decision logic and rendered markup. Actual graph attribution visibility, console behavior and DOM focus require the owner-assisted retest.
+
+`npm test` passed 587 tests across 54 files, up six tests from the M7.4.3C baseline of 581 tests across 54 files. `npm run lint` and `npm run typecheck` passed. The normal `npm run build` passed without warnings in an isolated copy that included the existing test helpers and reused installed dependencies, with local environment files excluded. `git diff --check` and separate checks of all 11 untracked files passed. Git emitted line-ending conversion advisories for the tracked diff.
+
 ## Stage 5 — Review
 
 ### Objective
@@ -432,6 +524,32 @@ Final M6.5 review incorporated user-reported PostgreSQL integration and developm
 
 The subsequent Codex review on PR #3 found three P2 UI state defects in `analysis-workbench.tsx`: graph load failures could retrigger automatic requests without user retry; aborting a graph request on run switch could leave loading true; and revisiting a paginated symbols/dependencies tab could reuse first-page cursors as if they had repeated. The correction adds a per-scope automatic-load attempt gate with explicit retry, resets graph data/loading/error and aborts obsolete requests on scope changes, and clears cursor history for every new first-page traversal. Five focused pure-state regression cases cover error gating, scope changes, success/loading guards, graph-state reset, and cursor traversal reset. The focused affected suite passed 13/13; the full suite passed 480/480 across 48 files; lint, typecheck, production build, and diff check passed. The user's 9/9 browser acceptance predates these fixes, so targeted browser retesting remains pending. Hosted CI run `49003787607` passed both quality/build and PostgreSQL integration jobs for fix commit `74e6120`; the follow-up Codex review on that commit found no major issues, and all three inline threads were resolved. No new user-run database test or browser verification is claimed.
 
+### M7.2 review evidence (2026-12-13)
+
+An external ChatGPT-assisted manual review identified deadline, cleanup and coverage concerns. Codex added deadline and eviction checks, bounded timeout setup, coverage truncation and indexed-file budget checks, and regression fixtures. The final M7.2 owner-run PostgreSQL suite validated these changes. The M7.2 fixture did not exercise a same-path/same-position UUID tie.
+
+### M7.3 benchmark review (2026-12-14)
+
+The benchmark isolated the failure to symbol page retrieval. The old SQL materialized joined file metadata and built JSON for every symbol candidate before filtering. Codex moved those operations behind filtering and pagination. The missing execution plan left the exact contribution of join selection and planner estimates unresolved. Added an opt-in comparison of the old and new plans before and after fixture ANALYZE and extended the integration fixture for rank tiers, same-position UUID ties, and nonmatching anchors. Subsequent owner-reported acceptance is recorded in Stage 4.
+
+The second acceptance plan took 312.044 ms and showed a 208.048 ms candidate CTE over a 16.225 ms symbol scan, with no temporary writes. The budget count consumed that whole folded-name CTE. This establishes avoidable work and an observed cost, while the old benchmark’s aggregate statement timing leaves the exact cancellation phase and reason for the spread across repeated requests unresolved. The new fixture adds filter-scoped anchors and persisted over-budget rejection with selective and empty-match queries.
+
+An independent read-only Codex review in a separate thread used owner-selected GPT-6.1 Terra / Medium, with runtime metadata verification pending. Independent review was appropriate because the query and benchmark determine a release performance gate and need scrutiny outside the implementation thread. The reviewer identified a P2 loss of late statement cancellation evidence after the service returned and P3 stale search documentation. The benchmark now records response time separately, waits at most three seconds for client release and active SQL settlement, and marks incomplete collection. Regression tests exercise late cancellation through the actual service, normal completion, eviction and a hung operation. Subsequent owner-reported acceptance is recorded in Stage 4.
+
+The repository-local `repocompass-review` skill was created using built-in skill-creator guidance for independent milestone, PR and release-readiness reviews. Interface metadata was written manually after the bundled tooling lacked PyYAML. The owner installed PyYAML 6.0.4 in an isolated temporary Python environment outside the repository; the bundled validator returned “Skill is valid!” with exit code 0 and interface YAML parsing passed. No Python dependency was added to RepoCompass. A fresh independent Codex thread reported discovering and explicitly invoking the skill, found one P3 stale-documentation issue and no confirmed application defect within its inspected scope, and ran `git diff --check` successfully with line-ending warnings. Some combined inspection output was truncated. That review relied on owner-reported live results.
+
+### M7.4.3C integration review (2026-12-15)
+
+The implementation thread inspected one-monitor ownership, effect setup and cleanup under development Strict Mode, stale scope and request guards, continuation locking and deduplication, independent preview selection, range checks, and responsive state projection. No confirmed application defect required a source change. The two new regressions exercise the replacement-request race and large-file highlighting. Independent review and browser acceptance remain pending.
+
+### M7.4.6 independent review (2026-12-15)
+
+The read-only review discovered and invoked `repocompass-review` from the repository. Its original verdict was **changes required**. It confirmed that M6 commit `97c24bc` explicitly suppressed the default React Flow attribution, identified the missing keyboard focus handoff when Load More disappears on the final continuation, and found that the milestone record omitted the owner-assisted browser checks and the computer-use failure. The review passed tracked and untracked whitespace checks. It attributed the earlier offline results to M7.4.3C and the browser observations to the owner.
+
+### M7.4.6A targeted remediation (2026-12-15)
+
+The follow-up removed the attribution override and added a focus handoff after successful final-page loading. Search keeps the unavailable Load More control focusable while pending and transfers focus to the first unique appended result or the Results heading when the initiating control still owns focus. Moving focus, changing panes or switching workspaces cancels that handoff, and failed or cancelled continuations do not trigger it. Updated the milestone and capability records. The targeted [owner-assisted browser retest](REPOSITORY_SEARCH.md#m746a-targeted-owner-assisted-retest) and independent review closure remain pending.
+
 ## Stage 6 — Document
 
 ### Objective
@@ -496,6 +614,14 @@ Updated README, architecture, implementation plan, Evidence Pack, and the chrono
 
 The first M6.6 PR review identified three request-lifecycle defects; the focused fixes and new regression tests are recorded above. The fixes were merged through PR #3; hosted CI passed both jobs and the final review found no major issues. This documentation reconciles the implementation plan and model record with those completed delivery facts while retaining the uncompleted targeted browser retest for run switching, explicit graph retry after failure, and revisiting paginated tabs. No current hosted CI rerun after the merge is claimed.
 
+### M7.3 performance evidence and rerun procedure (2026-12-14)
+
+Recorded both failed gates, the owner integration result, plan inspection and separate diagnostic and acceptance instructions. Recorded GPT-6.2 Sol / High as owner-selected for the remediation iterations, with runtime verification pending.
+
+### M7.4.3C documentation (2026-12-15)
+
+Consolidated the frontend architecture, offline validation, generated design evidence and owner-selected model history. Added [browser acceptance prerequisites and checks](REPOSITORY_SEARCH.md#m745-browser-acceptance-checklist). [Model Usage](MODEL_USAGE.md) records task selections separately from runtime metadata.
+
 ## Stage 7 — Ship
 
 ### Objective
@@ -521,6 +647,10 @@ Prepare and deliver the MVP on a persistent Node.js runtime with PostgreSQL.
 
 Record the selected host, runtime configuration, database setup, migrations, release identifier, smoke checks, rollback approach, and known limitations. Never include credentials.
 
+### M7.2 feature branch publication (2026-12-13)
+
+The owner committed and pushed M7.2 as `dda5dd3` and synchronized the feature branch with main through `fb785df`. Codex verified the local branch and tracking ref at the M7.3 baseline. The earlier ChatGPT-assisted manual review and owner-run PostgreSQL verification remain separately attributed.
+
 ## Stage 8 — Automate
 
 ### Objective
@@ -536,7 +666,7 @@ Record useful automation for repeatable quality checks and operational maintenan
 
 ### Automation candidates
 
-The GitHub Actions CI foundation is implemented and its first hosted run succeeded. Codex reviewed PRs #1 and #3 (Stage 5). Reusable skills, scheduled automation, hosted deployment, and a runnable release remain planned. Local validation commands and manually executed PostgreSQL integration tests are not CI automation.
+The GitHub Actions CI foundation is implemented and its first hosted run succeeded. Codex reviewed PRs #1 and #3 (Stage 5). The repository-local review skill has been created, validated and invoked once as recorded in Stage 5. Scheduled automation, hosted deployment, and a runnable release remain planned. Local validation commands and manually executed PostgreSQL integration tests are not CI automation.
 
 ## Final challenge summary (complete at the end)
 
@@ -548,3 +678,12 @@ The GitHub Actions CI foundation is implemented and its first hosted run succeed
 - Key lessons and next steps:
 
 Model usage methodology and recovered aggregate December execution metadata, with intended configuration distinguished from execution, are documented in [MODEL_USAGE.md](MODEL_USAGE.md).
+
+## M7.2 implementation and validation summary
+
+M7.2 implementation and validation are complete. The final owner-run PostgreSQL suite passed 22/22 across two files in 2.54 seconds. Codex's default suite passed 512 tests across 49 files, with lint, typecheck, diff checks and an isolated normal production-mode build passing. The owner's feature branch delivery is recorded in Stage 7. Initial M7.3 performance runs failed; the owner reports the final local synthetic acceptance passed. Git delivery is pending. See [REPOSITORY_SEARCH.md](REPOSITORY_SEARCH.md).
+
+
+### M7.4.7 feature-branch delivery (2026-12-15)
+
+The owner authorized committing and normally pushing the RepoCompass Search workspace to `feat/m7-repository-search` while accepting the documented browser retest limitations. The change preserves the original independent review findings and the targeted offline remediation evidence above. Delivery does not establish independent review closure or browser acceptance of the remediation. Automated computer-use validation, targeted attribution and pagination-focus retests, browser diagnostics, and runtime model verification remain pending. The previously reported 587 default tests, 36 focused regression tests, lint, typecheck, isolated normal production build, and tracked/untracked whitespace checks are the accepted offline evidence; they were not rerun for delivery. The 13 owner-assisted M7.4.5 checks apply to the earlier implementation.

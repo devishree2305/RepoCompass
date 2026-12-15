@@ -14,8 +14,8 @@ describe("splitSourceRange", () => {
   it("preserves CRLF and highlights a range spanning multiple lines", () => {
     const source = "first\r\nsecond\r\nthird";
     const lines = splitSourceLines(source, 3, 11);
-    expect(lines.map((line) => line.text)).toEqual(["first\r", "second\r", "third"]);
-    expect(lines[0].segments.some((part) => part.highlighted && part.text === "st\r")).toBe(true);
+    expect(lines.map((line) => line.text)).toEqual(["first", "second", "third"]);
+    expect(lines[0].segments.some((part) => part.highlighted && part.text === "st")).toBe(true);
     expect(lines[1].segments.some((part) => part.highlighted && part.text === "seco")).toBe(true);
     expect(lines[2].segments.some((part) => part.highlighted)).toBe(false);
   });

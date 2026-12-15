@@ -78,6 +78,7 @@ These descriptions are selection guidance only; they are not historical executio
 | 2026-12-13 / MODEL_USAGE.md comprehensive accuracy correction | Review, Document, Ship | December aggregate evidence: GPT-6 Luna / Medium observed; this task is not independently mapped. | Moderate: reconcile the full chronological record against task-specific owner confirmation while preserving traceable evidence and historical gaps. | Audit the model log, task history, Evidence Pack, and Git/PR/CI evidence; revise attribution methodology; validate table structure and diff; commit, push, update PR, and inspect hosted CI. | Separates confirmed task-specific selections from historical gaps, records PR #4 and the successful hosted run on its prior head, and preserves pending M6.6 browser checks. This row does not self-reference its own commit hash. | User confirmation in the M6.7 comprehensive-accuracy request; PR #4; Evidence Pack Stages 4–7. |
 | 2026-12-13 / MODEL_USAGE.md correction (UI-selection workflow) | Review, Document, Ship | GPT-6 Luna / Light (project-owner selection verified through Codex UI; recorded as `gpt-6-luna` / `low` at 2026-12-13T11:33:20.162Z and 2026-12-13T11:34:20.901Z). | Low: bounded documentation reconciliation with no application-code changes. | Historical evidence reconciliation, documentation correction, consistency review, Git commit and push. | Records the documentation correction and successful verification that the UI-selected Light setting appears as `low` in both recorded turns. | User-confirmed UI selection and owner-verified local `turn_context` metadata at the stated timestamps; current change and Git evidence. |
 | 2026-12-13 / Evidence Pack chronology audit | Review, Document, Ship | GPT-6.2 Astra / High, owner-selected in the UI. Runtime verification pending. | Deeper reasoning was selected because earlier Light-effort audits left chronology, duplication and cross-document consistency defects. | Compared dated records and Git history, reviewed overlapping entries, checked table structure and daily coverage with a temporary script, and reviewed the documentation diff. | Reconciled the daily timeline and lifecycle tables while retaining historical verification limits. | Evidence Pack, PR #4 and owner confirmation. |
+| 2026-12-13 / M7.1 repository search feasibility | Understand, Plan | GPT-6.2 Astra / High, owner-selected. Runtime verification pending. | Database search architecture, ranking, performance, security, snapshot isolation and future evidence retrieval. | Source and migration review, PostgreSQL approach comparison, API and test design. | Finalized the owner-approved architecture after inspecting the installed pg driver, pool and viewer range contract. Performance limits await authorized measurements. | [M7.1 proposal](REPOSITORY_SEARCH.md) |
 
 ## Historical task-specific selection gaps
 
@@ -99,3 +100,76 @@ The project owner can provide the missing task-specific selections if those reco
 | Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
 |---|---|---|---|---|---|---|
 |  |  |  |  |  |  |  |
+
+## Verified runtime evidence — December 13, 2026
+
+The project owner inspected the latest 15 `turn_context` records from the local Codex session. The following timestamps are in UTC.
+
+| Runtime model | Reasoning effort | Verified timestamps (UTC) | Records |
+|---|---|---|---:|
+| `gpt-6-luna` | `low` | 11:47:22.112, 11:48:33.973, 11:49:33.082 | 3 |
+| `gpt-6.2-astra` | `high` | 11:57:35.001, 12:06:12.268, 12:10:55.063, 12:14:24.625 | 4 |
+| `gpt-6.1-terra` | `medium` | 16:37:45.021, 16:38:52.511 | 2 |
+| `gpt-6-luna` | `low` | 16:44:29.286, 16:44:57.463 | 2 |
+| `gpt-6.1-terra` | `medium` | 16:52:31.071, 16:53:44.774, 16:56:02.028, 17:00:00.851 | 4 |
+
+These 15 records comprise six Terra/Medium, five Luna/Low and four Astra/High turns. They are runtime records, not counts of unique tasks, token consumption or execution cost.
+
+The Astra records support the observed architecture and evidence-review period, while the Terra records support the M7.2 implementation period. Exact individual turn-to-task attribution is not established for every record.
+
+This extraction is supplementary to the earlier December aggregate evidence and must not be added to historical counts without checking for overlap.
+
+## M7.2 usage records
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+|---|---|---|---|---|---|---|
+| 2026-12-13 / M7.2 implementation and hardening | Build, Test, Review, Document | GPT-6.1 Terra / Medium, owner-selected and supported by six verified runtime records listed above. | Medium was selected for implementing an approved search architecture, targeted transaction hardening, regression testing and bounded SQL changes while conserving usage allowance. | Repository inspection, parameterized SQL implementation, deadline and transaction safety improvements, regression testing, integration fixture authoring, offline validation and isolated production build. | 512 default tests across 49 files passed. Lint, typecheck, production build and diff checks passed. The owner separately verified the final PostgreSQL result of 22/22 across two files in 2.54 seconds. | M7.2 implementation requests, verified runtime metadata, search source and tests, owner-run PostgreSQL output and Evidence Pack. |
+| 2026-12-13 / M7.2 fixture correction | Review, Test | GPT-6 Luna / Light, owner-selected. Luna/Low runtime records were observed during this development period; exact task-to-turn mapping is not established. | Low was selected for a narrowly scoped fixture normalization correction rather than a broader implementation review. | Fixture inspection, reuse of the existing production file classifier, focused regression validation and type checking. | The initial owner-run PostgreSQL result was 21/22. Following the fixture correction, the owner reported 22/22 in 2.61 seconds. Subsequent implementation changes were validated separately. | Initial integration failure, fixture correction report and owner-run integration results. |
+| 2026-12-13 / M7.2 documentation and delivery preparation | Review, Document | GPT-6 Luna / Light, owner-selected; separate runtime verification for this task is pending. | Low was selected for routine evidence reconciliation and delivery preparation after implementation validation. | Documentation reconciliation and Markdown correction attempts. | External ChatGPT-assisted review identified remaining documentation inconsistencies. The owner proceeded with manual documentation correction and scoped Git staging. Commit and push remain pending at this checkpoint. | Documentation correction requests, staged diff review, final integration output and Evidence Pack. |
+
+The external ChatGPT-assisted review and owner-executed PostgreSQL and Git operations are recorded separately from Codex-executed work. No Codex capability or successful delivery is attributed without supporting evidence.
+
+The owner subsequently committed and pushed M7.2 as `dda5dd3` and synchronized the feature branch through `fb785df`.
+
+## M7.3 usage record
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort | Selection rationale | Codex capabilities used | Outcome and validation | Evidence |
+|---|---|---|---|---|---|---|
+| 2026-12-13 / M7.3 source search and benchmark preparation | Build, Test, Document | GPT-6.2 Sol / Medium, owner-selected. Runtime attribution awaits metadata verification. | Implement the approved source search design, check Unicode evidence and resource bounds, and prepare a reproducible benchmark. | Parameterized SQL and TypeScript implementation, focused and full Vitest, integration fixture and benchmark authoring, lint, typecheck, isolated production build and documentation. | 40 focused tests and 520 default tests across 49 files passed. Lint, typecheck and isolated production build passed. PostgreSQL fixture and benchmark await authorized execution. | M7.3 request, search files, benchmark harness and Evidence Pack Stages 3–4. |
+| 2026-12-14 / M7.3 symbol search performance remediation | Build, Test, Review, Document | GPT-6.2 Sol / High, owner-selected. Runtime verification pending. | Raised effort from Medium after maximum-run symbol searches timed out across broad, selective and no-match queries. The missing page plan required careful query and measurement changes. | Reviewed query and indexes, narrowed candidate processing, moved JSON after pagination, added query and integration regressions and split diagnostic collection from benchmark acceptance. | 41 focused and 521 default tests across 49 files passed. The owner’s initial benchmark failed after 67 symbol statement timeouts, while the prior owner-run integration suite passed 23/23. Post-remediation PostgreSQL validation and performance acceptance are pending. | Owner benchmark and integration reports, search SQL, diagnostic harness and Evidence Pack Stages 3–6. |
+| 2026-12-14 / M7.3 second symbol search remediation | Build, Test, Review, Document | GPT-6.2 Sol / High, owner-selected. Runtime verification pending. | Retained High to compare saved execution plans and investigate why broad first pages still timed out after projection was deferred. | Inspected synthetic JSON reports, split budget counting from scoring, specialized first and continuation queries, extended statement traces and added regression coverage. | 43 focused and 523 default tests across 49 files passed. The owner’s second acceptance run failed with 13 cancellations. Updated PostgreSQL cases and performance acceptance await the owner’s rerun. | Owner diagnostic and acceptance reports, search SQL, benchmark and Evidence Pack Stages 3–6. |
+| 2026-12-14 / M7.3 independent review | Review | GPT-6.1 Terra / Medium, owner-selected in a separate read-only review thread; runtime verification pending. | Independent scrutiny of query scope, benchmark safety and performance evidence before the performance gate. | Read-only code and documentation review. | Identified P2 loss of late SQL diagnostic events and P3 stale documentation. The implementation thread corrected both and passed six focused settlement tests, 529 default tests across 50 files, lint, typecheck and an isolated production build. Live PostgreSQL validation remains pending. | Independent review report and Evidence Pack Stages 4–5. |
+
+### Owner-supplied December 14 runtime extraction
+
+The owner reports 24 `turn_context` events from the inspected session files. The timestamps are UTC and support chronology, but do not independently map every event to a task.
+
+| Recorded model | Effort | UTC timestamps on 2026-12-14 |
+|---|---|---|
+| `gpt-6.2-sol` | high | 15:19:15.610, 15:50:32.744 |
+| `gpt-6.1-terra` | medium | 16:00:01.058, 16:01:43.036, 16:23:53.822, 16:33:31.810 |
+| `codex-auto-review` | low | 18 events in a separate session file; individual timestamps not supplied |
+
+These events are not counts of unique tasks or completed reviews, and the auto-review records are not assigned to RepoCompass or any specific PR. Token counts and costs were not supplied.
+
+### M7.3 delivery preparation
+
+The owner selected GPT-6 Luna / Light for this documentation and delivery-preparation task; runtime verification is pending. The intended selection strategy uses High for complex SQL and performance investigation, Medium for bounded implementation corrections, skill creation and independent reviews, and Light for routine documentation and delivery preparation. These are owner-selected task settings, with timestamp alignment treated as supporting evidence rather than conclusive task attribution.
+
+### M7.4 owner-selected task settings
+
+The owner supplied these task selections. Runtime verification remains pending. The earlier aggregate and owner-supplied runtime records do not establish these task-to-turn mappings.
+
+| Date and task | Owner-selected model and effort | Capability and outcome |
+| --- | --- | --- |
+| December 14, M7.4.1 | GPT-6.1 Terra / Medium | Read-only exploration and planning for Search integration. |
+| December 14, M7.4.2 | GPT-6.1 Terra / Medium | Invoked image generation for desktop and mobile design proposals. The owner approved the direction and corrected unsupported navigation and editor controls. |
+| December 14, two initial implementation attempts | GPT-6.1 Terra / Medium | The attempts ended before source edits. The normal runner reported a setup refresh error and supported elevation succeeded. |
+| December 14, M7.4.3A | GPT-6.2 Sol / Medium | Fresh thread and narrowed foundation scope. Implemented shared analysis context, typed client and persistent controller. Passed 72 focused tests across nine files. |
+| December 15, M7.4.3B | GPT-6.2 Sol / Medium | Implemented the desktop and mobile workspace and pinned preview. Passed 92 focused tests across 12 files. |
+| December 15, M7.4.3C | GPT-6.2 Sol / Medium | Inspected integration boundaries, added focused regressions, ran offline verification and consolidated documentation and browser acceptance criteria. See Evidence Pack Stage 4 for results. |
+| December 15, M7.4.5 computer-use attempts and recovery check | GPT-6.1 Terra / Medium | Owner-selected. Invoked Unified Computer Use and attempted Chrome, the in-app browser and Windows Computer Use. Errors blocked navigation before and after kernel resets and an application restart. The owner assisted with manual browser acceptance. |
+| December 15, M7.4.6 independent review | GPT-6.2 Sol / Medium | Owner-selected. Discovered and invoked `repocompass-review`. Read-only review returned changes required for attribution, pagination focus and milestone evidence. |
+| December 15, M7.4.6A remediation | GPT-6.2 Sol / Medium | Owner-selected. Restored default attribution, implemented final-page focus management, and reconciled browser and capability evidence. Runtime metadata remains unverified. |
+
+The owner narrowed the implementation scope and changed the model selection to troubleshoot the interrupted attempts. The cause of the interruptions remains unestablished.

@@ -73,9 +73,9 @@ M6.1 measured TypeScript 5.9.3 on Windows x64 / Node 22.17.0. Limits and timings
 - **Completed (Milestone 5.6 implementation):** refine the existing shell without a redesign: reduce homepage hero height, avoid a repeated Repositories heading, improve secondary-text contrast, tighten status-card spacing, add accessible commit-SHA copy controls, add compass-inspired SVG branding/app icon, and distinguish file/folder glyphs. Existing responsive layouts, focus styles, explorer scroll chaining, horizontal source scrolling, and snapshot behavior are preserved. The user reports passing all 13 PostgreSQL integration tests, including backend nested-directory pagination and snapshot isolation. The user also reports checking the desktop homepage/explorer and the mobile homepage at 400 px. Comprehensive mobile-explorer/tablet, keyboard, browser-console, nested-tree browser pagination, and browser snapshot-switch verification remain outstanding; see the Evidence Pack for exact attribution and automated results.
 - **Completed (Milestone 5.5):** add a split-pane keyboard-accessible explorer, responsive stacked layout, explicit successful-snapshot selector, path-bound independent pagination, duplicate/cursor-cycle guards, stale-response cancellation, and a source viewer using approved `prism-react-renderer`. Highlighting is bounded to 64 KiB and 5,000 lines; unsupported, oversized, and failed-render cases use escaped text. No API or schema change.
 
-### 5. Search and evidence-grounded explanations — **Planned**
+### 5. Search and evidence-grounded explanations — **Search implemented, explanations planned**
 
-- Search file paths and extracted symbols using PostgreSQL.
+- Search file paths, published declarations and stored source from the explorer.
 - Define a provider-neutral explanation interface and a replaceable adapter boundary.
 - Supply relevant indexed evidence to the explanation use case and expose evidence references in results.
 - Avoid choosing or binding to a specific AI provider as part of the initial architecture.
@@ -122,4 +122,27 @@ The application scaffold, PostgreSQL connectivity, and initial migration are pre
 
 Available package scripts in `package.json` are `npm run dev`, `npm run build`, `npm start`, `npm run lint`, `npm test`, `npm run test:watch`, `npm run test:integration`, and `npm run typecheck`. The default `npm test` suite is database-free. Run the opt-in PostgreSQL suite only against a separately provisioned and migrated `repocompass_test` database as described in `db/migrations/README.md`.
 
-The GitHub URL parser/API client, transactional repository/job persistence, in-process indexing and analysis worker, ingestion/status APIs, snapshot-pinned file APIs, repository shell/dashboard, and snapshot-pinned file explorer/source viewer are implemented. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest resolution, dependency graph summaries, versioned persistence, and internal worker integration; M6.5 provides snapshot/run-pinned analysis status, symbols, dependencies, and bounded graph read APIs. The analysis UI, search, and AI explanations remain planned. Local development does not require Redis, BullMQ, pgvector, or an AI-provider key. Run the worker on a persistent Node.js runtime, not a serverless runtime that may terminate background work.
+The GitHub URL parser/API client, transactional repository/job persistence, in-process indexing and analysis worker, ingestion/status APIs, snapshot-pinned file APIs, repository shell/dashboard, and snapshot-pinned file explorer/source viewer are implemented. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest resolution, dependency graph summaries, versioned persistence, and internal worker integration; M6.5 provides snapshot/run-pinned analysis status, symbols, dependencies, and bounded graph read APIs. M6.6 delivered the analysis UI. The Path, Symbol and Source APIs and Search workspace are implemented. The owner reports passing the M7.3 local synthetic performance acceptance. The owner passed 13 M7.4 browser checks and reported an attribution warning during console inspection. Targeted retesting and independent review closure are pending. AI explanations remain planned. Local development does not require Redis, BullMQ, pgvector, or an AI-provider key. Run the worker on a persistent Node.js runtime, not a serverless runtime that may terminate background work.
+
+## Repository search milestones
+
+M7.1 completed architecture and feasibility planning. M7.2 path and symbol search is implemented, validated and pushed on the search feature branch. M7.3 source search passed the owner’s integration run and formal local synthetic performance acceptance after initial symbol timeouts. Git delivery is pending. See the [search contract](REPOSITORY_SEARCH.md).
+
+- M7.2 — **Completed:** scoped path and published-symbol queries, deterministic ranking and keyset cursors, strict scope checks, bounded results, coverage metadata, and API tests. Owner verified 22/22 PostgreSQL tests across two files in 2.54 seconds on December 13, 2026.
+- M7.3 — **Technical acceptance passed, Git delivery pending:** stored-source search and the benchmark harness are implemented. The owner reports 23/23 integration tests and a passing formal synthetic benchmark after two failed acceptance runs with 67 and 13 symbol cancellations.
+- M7.4.3A — Shared analysis context, typed search GET client and persistent search controller implemented. The owner approved the phase after 72 focused tests across nine files passed.
+- M7.4.3B — Desktop and mobile Search workspace and pinned source preview implemented. The owner approved the phase after 92 focused tests across 12 files passed.
+- M7.4.3C — **M7.4 implementation and offline regression validation complete.** The default suite passed 581 tests across 54 files. Full lint, typecheck, isolated production build and whitespace checks passed. See the [M7.4 test record](EVIDENCE_PACK.md#m74-offline-validation-2026-12-15).
+- M7.4.5 — Owner-assisted testing passed 13 checks and surfaced a React Flow attribution warning on the console check. The computer-use runtime stopped before navigation. See the [browser record](EVIDENCE_PACK.md#m745-browser-acceptance-2026-12-15).
+- M7.4.6 — The independent review used the `repocompass-review` skill and returned **changes required** for graph attribution, final-page keyboard focus, and evidence reconciliation.
+- M7.4.6A — Implemented the three corrections and passed offline validation, including 587 tests across 54 files. Final browser acceptance and independent review closure depend on the [targeted owner-assisted retest](REPOSITORY_SEARCH.md#m746a-targeted-owner-assisted-retest).
+- M7.5 — Independent review, feature-level regression and Git delivery pending.
+
+## M7.2 completed
+
+Codex validation: 512 tests across 49 files, lint, typecheck, `git diff --check`, and normal production build in an isolated copy without local environment files. Owner-run PostgreSQL validation on December 13, 2026: 13/13 indexing lifecycle tests and 9/9 analysis persistence tests passed (22/22 total, two files, 2.54 seconds), after the fixture normalization correction and latest query/fixture changes. Same-path/same-position UUID tie-break coverage remains a test limitation. The owner pushed `dda5dd3` and synchronized the branch with main via `fb785df`.
+
+
+### M7.4 delivery status
+
+The Search workspace is delivered on its feature branch with owner authorization. The owner accepts the outstanding browser retest limitations for this branch delivery. The M7.4.6 findings and M7.4.6A remediation are documented with offline test evidence; independent review closure and browser retesting of those fixes are not claimed. Automated computer-use validation, targeted graph attribution and final-page pagination-focus retests, browser diagnostics, and runtime model verification remain pending.
