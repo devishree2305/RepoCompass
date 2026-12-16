@@ -174,18 +174,34 @@ The owner supplied these task selections. Runtime verification remains pending. 
 
 The owner narrowed the implementation scope and changed the model selection to troubleshoot the interrupted attempts. The cause of the interruptions remains unestablished.
 
-### M8.1 parallel planning
+### M7.4.7–M8 owner-selected task settings
 
-Codex invoked three concurrent read-only agents for evidence retrieval, provider/security and product UI. The spawns used inherited configuration with no model or effort override. All three returned findings. Per-agent runtime metadata, reasoning effort, token counts and costs remain unverified. See the [agent outputs summary](EVIDENCE_PACK.md#m81-parallel-investigations-2026-12-15). The proposed application provider is a separate decision from the Codex model used for development. Model selection for the application requires owner approval and a small grounded-answer quality and usage evaluation.
+| Date / task | Selected model | Effort | Rationale and outcome |
+| --- | --- | --- | --- |
+| Dec 15, M7.4.7 delivery | GPT-6 Luna | Light | Routine documentation and Git delivery. |
+| Dec 15, M8.1 parallel planning | GPT-6.2 Sol | High | Cross-cutting retrieval, provider security and architecture. Three read-only agents returned findings. |
+| Dec 15–16, M8.2 backend | GPT-6.2 Sol | Medium | Implement approved contracts with coordinated parallel retrieval, provider and test work. Review found two defects, corrected with regressions. |
+| Dec 16, M8.2 Git delivery | GPT-6 Luna | Light | Scoped staging, commit and push. |
+| Dec 16, M8.3 Explain and Groq | GPT-6.2 Sol | Medium | Bounded frontend and provider work with three concurrent agents. |
+| Dec 16, M8.4.1 retrieval remediation | GPT-6.2 Sol | High | Investigate live abstentions, ranking, evidence selection and provider response semantics. Parallel investigation and repeated repocompass-review invocation supported correction. |
+| Dec 16, M8.5 final delivery | GPT-6 Luna | Light | Document owner-assisted acceptance and deliver the feature. |
+| Dec 16, documentation reconciliation | GPT-6 Luna | Light | Correct chronology and evidence attribution using the external review and owner metadata. |
 
-### M8.2 implementation and review
+These settings are owner-selected. Agents inherited configuration without overrides. Exact task-to-turn and per-agent runtime attribution remains unverified. Product inference used GroqCloud `openai/gpt-oss-120b`, separately from Codex development models. Four owner-reported calls included two abstentions and two successful retests with citation navigation. Broader quality, dedicated PostgreSQL validation, mobile and accessibility acceptance, production controls, process-local quota limitations, unverified ZDR and M7 browser limitations remain open. Scheduled Codex automation, architecture visualization, hosted deployment and a runnable release remain pending.
 
-The coordinator spawned three Codex agents for retrieval, provider/citation validation, and handler regressions after agreeing on shared contracts. The test agent then reviewed the integrated behavior using the repository-local review skill. Spawns used inherited settings without a model or effort override. Per-agent runtime metadata, reasoning effort, token counts and costs remain unverified. Product generation used a deterministic local fixture without any external model calls. No assertion about LLM reasoning quality follows from this fixture evidence.
+### Owner-supplied runtime extraction — December 14–16
 
-### M8.3 Explain and Groq
+The owner ran a PowerShell metadata-only extraction across local Codex session creation dates, filtering `turn_context` strictly later than 2026-12-14T16:34:41Z. External ChatGPT-assisted analysis counted the supplied output. The first record was 2026-12-14T16:47:43.529Z and the last was 2026-12-16T15:42:48.834Z. All dates and timestamps below are UTC.
 
-The owner selected GPT-6.2 Sol / Medium for Codex implementation. Three concurrent agents used inherited configuration for provider, UI and test/review work. Runtime model, effort and usage metadata remain unverified. The product's selected model is GroqCloud `openai/gpt-oss-120b` on a free-tier account. Product adapter tests use mocked transport, with fixture-mode tests using deterministic local output.
+| Runtime model | Effort | Dec 14 | Dec 15 | Dec 16 | Total |
+| --- | --- | --- | --- | --- | --- |
+| gpt-6-luna | low | 1 | 17 | 3 | 21 |
+| gpt-6.1-terra | medium | 5 | 0 | 0 | 5 |
+| gpt-6.2-sol | medium | 3 | 5 | 1 | 9 |
+| gpt-6.2-sol | high | 0 | 11 | 5 | 16 |
+| codex-auto-review | low | 86 | 155 | 113 | 354 |
+| Total | | 95 | 188 | 122 | 405 |
 
-### M8.4 remediation and owner-assisted live acceptance
+The 51 non-auto-review context records comprise low 21 (41.2%), medium 14 (27.5%) and high 16 (31.4%). The remaining 354 records are auto-review contexts. These counts do not measure unique tasks, model invocations, completed reviews, tokens or costs. The extraction covers local sessions without an independent RepoCompass filter. Multiple records can occur within a session or agent activity. Auto-review records cannot be assigned to RepoCompass or specific PRs. Inherited settings do not establish per-agent runtime attribution. Earlier aggregates may overlap and are not added. The reconciliation task follows the cutoff and is absent from these counts. Raw session logs and full session identifiers are excluded.
 
-Codex used parallel investigation and implementation agents and repeatedly invoked the repository-local repocompass-review skill for review and defect remediation. Runtime model, effort, per-agent attribution, token counts and costs remain unverified. The application used the selected GroqCloud openai/gpt-oss-120b model for the owner-reported live acceptance. Four API calls were reported, with two initial abstentions followed by two successful retests after retrieval remediation. The owner verified focused citation navigation and highlighting. This evidence is owner-assisted and does not establish automated browser acceptance or broader model quality. The Zero Data Retention setting remains unverified. Process-local quotas reset on restart and cannot enforce organization-wide limits.
+Light was selected for routine documentation and delivery, Medium for bounded implementation, and High for complex architecture and debugging. This strategy does not establish measured cost savings or token efficiency. See the [Evidence Pack](EVIDENCE_PACK.md) for lifecycle evidence and verification limits.
