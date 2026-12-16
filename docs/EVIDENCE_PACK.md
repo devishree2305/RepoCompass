@@ -96,6 +96,28 @@ Turn the approved scope into architecture, milestones, constraints, and a review
 
 Codex invoked image generation for desktop and mobile Search design proposals. The owner approved the desktop split pane and mobile Results / Source navigation and excluded the generated Files, Commits and Branches destinations, editor tabs and close controls. The proposals were generated design artifacts. Layout and interaction verification belongs to browser acceptance.
 
+### M8.1 parallel investigations (2026-12-15)
+
+The M8.1 request asked Codex to plan evidence-grounded questions about indexed public repositories. The parent invoked three Codex subagents concurrently through the actual agent capability. Each received a read-only investigation and returned findings to the parent. The parent checked those findings against local source and official provider documentation and synthesized the plan.
+
+| Invoked agent | Returned findings |
+| --- | --- |
+| `evidence_retrieval` | Identified the scoped Path, Symbol and Source service, stored-text and analysis coverage fields, original UTF-16 positions, pinned file reads, and small per-file dependency reads. Recommended deterministic candidate merging and bounded source windows. |
+| `provider_security` | Compared OpenAI Responses and Anthropic Messages structured outputs, proposed a server-only adapter with injected fetch, and identified billing, privacy, timeout, rate and injection risks. Recommended server-minted evidence IDs and fail-closed output validation. |
+| `product_ui` | Identified explorer-owned snapshot and published-run state, Search's persistent state, the pinned viewer and responsive navigation. Proposed a dedicated Explain workspace with uncertainty, coverage and accessible citation navigation. |
+
+The three agents finished their investigations without repository edits or Git writes. M8.1 produced the proposed architecture and phased roadmap. M8 implementation, acceptance, live provider calls and deployment are future evidence.
+
+| Judging criterion | M8 contribution and evidence |
+| --- | --- |
+| End-to-end lifecycle | This investigation and plan establish the scope. Record implementation, test, independent review, documentation, release and any automation in their respective stages as they occur. |
+| Breadth of Codex capabilities | Three actual concurrent subagent investigations, source inspection, provider documentation research and Git synchronization. Prior skill reuse is recorded in Stage 5. Browser use will require its own execution evidence. |
+| Model selection and usage discipline | [Model record](MODEL_USAGE.md) distinguishes inherited agent configuration and runtime attribution. Product provider approval, minimal prompts, explicit caps and mocked tests control paid usage. |
+| Working product | Acceptance target is natural-language question → answer or abstention → verified source location on the selected snapshot. The first demonstration uses deterministic fixtures. |
+| Originality and innovation | Combine snapshot-pinned text, declarations and syntax-derived references into checked citations that open the original indexed source, with visible coverage gaps and an explicit abstention path. |
+
+M7's automated computer-use attempts stopped before navigation. Targeted attribution and pagination-focus retests, browser diagnostics, independent review closure and runtime model verification remain pending. The owner's 13 earlier browser checks remain recorded in Stage 4.
+
 ## Stage 3 — Build
 
 ### Objective
@@ -185,6 +207,18 @@ The second iteration split the persisted symbol-count guard from text projection
 On December 14, two initial implementation attempts ended without source changes. The normal runner reported a setup refresh error, and supported elevated execution succeeded. The owner opened a fresh thread, narrowed the first delivery to the analysis context, typed client and controller, and selected GPT-6.2 Sol / Medium. Those were troubleshooting decisions. The cause of the interrupted attempts was not established. M7.4.3A then implemented the foundation.
 
 On December 15, M7.4.3B inspected both generated proposals and implemented Search, responsive Results / Source navigation and an independent snapshot-pinned preview. It reused RepoCompass branding and the existing Code and Dependency workspaces. The preview checks UTF-16 evidence against loaded text while preserving CRLF offset accounting. Implementation is in `src/components/repository-search.tsx`, `src/components/use-repository-search.ts`, and `src/lib/client/file-explorer.ts`.
+
+### M8.2 backend and parallel implementation (2026-12-15)
+
+The owner approved the architecture and requested the complete stateless explanation backend and offline checks. The coordinating agent set shared request, result, scope, evidence, provider and test seams before spawning three concurrent agents. The coordinator authored the contracts, HTTP boundary, orchestration, admission, route tests, documentation and final reconciliation. All agents used inherited configuration with no model or effort overrides.
+
+| Agent | Work returned |
+| --- | --- |
+| `retrieval` | Implemented bounded Path, Source and Symbol retrieval, focused candidate ranking, scoped file and reference reads, and deterministic retrieval regressions. |
+| `provider` | Implemented the Node provider interface and deterministic fixture, conservative prompt envelope, exact excerpts and strict citation output validation, with focused regressions. |
+| `tests` | Implemented handler regressions for request shape, safe errors, scope, cancellation, deadlines, capacity and network isolation. Also reviewed the integrated implementation using the repository review skill. |
+
+Work was restricted to separate owned files. The implementation reuses existing scoped reads and Search admission, carries the exact indexed snapshot through the response, and distinguishes offline fixtures from live generation. No live provider or database validation took place.
 
 ## Stage 4 — Test
 
@@ -458,6 +492,12 @@ Browser network diagnostics, a snapshot with no published analysis, controlled 4
 
 `npm test` passed 587 tests across 54 files, up six tests from the M7.4.3C baseline of 581 tests across 54 files. `npm run lint` and `npm run typecheck` passed. The normal `npm run build` passed without warnings in an isolated copy that included the existing test helpers and reused installed dependencies, with local environment files excluded. `git diff --check` and separate checks of all 11 untracked files passed. Git emitted line-ending conversion advisories for the tracked diff.
 
+### M8.2 offline validation (2026-12-15)
+
+The focused run passed 108 tests across seven files. This includes 78 new explanation and route tests and 30 existing submission regressions. The default suite passed 665 tests across 60 files, up 78 tests and six files from M7's 587 tests across 54 files. The offline cases cover request limits and origin, scope identity, ranked and capped retrieval, partial coverage, Unicode and CRLF, hostile repository data, malformed and uncited output, fixture availability, deadlines, admission, cancellation and read cleanup. Network traps guard handler and route tests.
+
+A normal Next.js 16.5.0 production build passed in an isolated copy with locally installed dependencies and without local environment files. Its route table contains `/api/repositories/[repositoryId]/explanations`. The build preceded a test-only mock typing cleanup for three lint warnings. No application code changed after the build snapshot. The working tree's development type paths were preserved. Final lint and typecheck passed without diagnostics. Git whitespace checks passed for tracked changes and all 15 untracked files. Both focused and full test runs passed again after the test-only lint cleanup. PostgreSQL integration, live generation, browser acceptance and model quality evaluation remain pending.
+
 ## Stage 5 — Review
 
 ### Objective
@@ -549,6 +589,15 @@ The read-only review discovered and invoked `repocompass-review` from the reposi
 ### M7.4.6A targeted remediation (2026-12-15)
 
 The follow-up removed the attribution override and added a focus handoff after successful final-page loading. Search keeps the unavailable Load More control focusable while pending and transfers focus to the first unique appended result or the Results heading when the initiating control still owns focus. Moving focus, changing panes or switching workspaces cancels that handoff, and failed or cancelled continuations do not trigger it. Updated the milestone and capability records. The targeted [owner-assisted browser retest](REPOSITORY_SEARCH.md#m746a-targeted-owner-assisted-retest) and independent review closure remain pending.
+
+### M8.2 independent review (2026-12-15)
+
+The test agent applied the repository-local `repocompass-review` skill to the integrated route, scoped reads, retrieval, provider boundary, and tests. The initial verdict was changes required. The reviewer passed 41 handler tests in its focused run and reported two confirmed defects:
+
+- **P2.** Search can return a timeout response before SQL cleanup releases its client. The original retrieval fallback could proceed from earlier candidates and enter generation while that SQL work still owned resources. Retrieval now treats interrupted Search and 5xx as terminal for the explanation. Search itself retains its existing slot and cleanup behavior. A 429 can preserve prior results only when the throttled Search call acquired no client.
+- **P3.** Folding all terms for deduplication hid distinct case-sensitive Source literals. Preserve exact term identity so both explicit spellings can be searched. The integration also checks monotonic deadlines before dispatching work, including when timer delivery is delayed.
+
+The coordinating agent reconciled both findings and verified the fixes with focused and default regressions. The offline backend is ready with the stated caveats. No live SQL, provider evaluation or browser behavior was reviewed. The public-only scope relies on the current ingestion invariant. A future live adapter must enforce transport and model token limits and meet the documented consent, access and spend requirements.
 
 ## Stage 6 — Document
 
@@ -651,6 +700,10 @@ Record the selected host, runtime configuration, database setup, migrations, rel
 
 The owner committed and pushed M7.2 as `dda5dd3` and synchronized the feature branch with main through `fb785df`. Codex verified the local branch and tracking ref at the M7.3 baseline. The earlier ChatGPT-assisted manual review and owner-run PostgreSQL verification remain separately attributed.
 
+### M7 merge and M8 planning branch (2026-12-15)
+
+The approved M7 Search commit `102d369a7bcd2fe460b535d726f0bae26f34f001` merged via [PR #6](https://github.com/devishree2305/RepoCompass/pull/6). A fast-forward-only pull synchronized local main with `origin/main` at merge commit `42a240b4e07f399af5e7459398b0491964889c86`. The M8 feature branch `feat/m8-grounded-ai-explanations` was created locally from that commit for planning. The merge does not establish closure of the M7 review or completion of the pending browser retests.
+
 ## Stage 8 — Automate
 
 ### Objective
@@ -681,7 +734,7 @@ Model usage methodology and recovered aggregate December execution metadata, wit
 
 ## M7.2 implementation and validation summary
 
-M7.2 implementation and validation are complete. The final owner-run PostgreSQL suite passed 22/22 across two files in 2.54 seconds. Codex's default suite passed 512 tests across 49 files, with lint, typecheck, diff checks and an isolated normal production-mode build passing. The owner's feature branch delivery is recorded in Stage 7. Initial M7.3 performance runs failed; the owner reports the final local synthetic acceptance passed. Git delivery is pending. See [REPOSITORY_SEARCH.md](REPOSITORY_SEARCH.md).
+M7.2 implementation and validation are complete. The final owner-run PostgreSQL suite passed 22/22 across two files in 2.54 seconds. Codex's default suite passed 512 tests across 49 files, with lint, typecheck, diff checks and an isolated normal production-mode build passing. The owner's feature branch delivery is recorded in Stage 7. Initial M7.3 performance runs failed; the owner reports the final local synthetic acceptance passed. The Search implementation subsequently merged through PR #6. See [REPOSITORY_SEARCH.md](REPOSITORY_SEARCH.md).
 
 
 ### M7.4.7 feature-branch delivery (2026-12-15)

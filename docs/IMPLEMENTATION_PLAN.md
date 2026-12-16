@@ -126,17 +126,17 @@ The GitHub URL parser/API client, transactional repository/job persistence, in-p
 
 ## Repository search milestones
 
-M7.1 completed architecture and feasibility planning. M7.2 path and symbol search is implemented, validated and pushed on the search feature branch. M7.3 source search passed the owner’s integration run and formal local synthetic performance acceptance after initial symbol timeouts. Git delivery is pending. See the [search contract](REPOSITORY_SEARCH.md).
+M7.1 completed architecture and feasibility planning. M7.2 path and symbol search is implemented, validated and pushed on the search feature branch. M7.3 source search passed the owner’s integration run and formal local synthetic performance acceptance after initial symbol timeouts. Search merged into main through PR #6. See the [search contract](REPOSITORY_SEARCH.md).
 
 - M7.2 — **Completed:** scoped path and published-symbol queries, deterministic ranking and keyset cursors, strict scope checks, bounded results, coverage metadata, and API tests. Owner verified 22/22 PostgreSQL tests across two files in 2.54 seconds on December 13, 2026.
-- M7.3 — **Technical acceptance passed, Git delivery pending:** stored-source search and the benchmark harness are implemented. The owner reports 23/23 integration tests and a passing formal synthetic benchmark after two failed acceptance runs with 67 and 13 symbol cancellations.
+- M7.3 — **Technical acceptance passed and merged through PR #6:** stored-source search and the benchmark harness are implemented. The owner reports 23/23 integration tests and a passing formal synthetic benchmark after two failed acceptance runs with 67 and 13 symbol cancellations.
 - M7.4.3A — Shared analysis context, typed search GET client and persistent search controller implemented. The owner approved the phase after 72 focused tests across nine files passed.
 - M7.4.3B — Desktop and mobile Search workspace and pinned source preview implemented. The owner approved the phase after 92 focused tests across 12 files passed.
 - M7.4.3C — **M7.4 implementation and offline regression validation complete.** The default suite passed 581 tests across 54 files. Full lint, typecheck, isolated production build and whitespace checks passed. See the [M7.4 test record](EVIDENCE_PACK.md#m74-offline-validation-2026-12-15).
 - M7.4.5 — Owner-assisted testing passed 13 checks and surfaced a React Flow attribution warning on the console check. The computer-use runtime stopped before navigation. See the [browser record](EVIDENCE_PACK.md#m745-browser-acceptance-2026-12-15).
 - M7.4.6 — The independent review used the `repocompass-review` skill and returned **changes required** for graph attribution, final-page keyboard focus, and evidence reconciliation.
 - M7.4.6A — Implemented the three corrections and passed offline validation, including 587 tests across 54 files. Final browser acceptance and independent review closure depend on the [targeted owner-assisted retest](REPOSITORY_SEARCH.md#m746a-targeted-owner-assisted-retest).
-- M7.5 — Independent review, feature-level regression and Git delivery pending.
+- M7.4.7 — Delivered the Search branch as `102d369`, then merged through PR #6 as `42a240b`. Review closure, targeted browser retests, diagnostics and runtime model verification remain pending.
 
 ## M7.2 completed
 
@@ -145,4 +145,22 @@ Codex validation: 512 tests across 49 files, lint, typecheck, `git diff --check`
 
 ### M7.4 delivery status
 
-The Search workspace is delivered on its feature branch with owner authorization. The owner accepts the outstanding browser retest limitations for this branch delivery. The M7.4.6 findings and M7.4.6A remediation are documented with offline test evidence; independent review closure and browser retesting of those fixes are not claimed. Automated computer-use validation, targeted graph attribution and final-page pagination-focus retests, browser diagnostics, and runtime model verification remain pending.
+The owner authorized the Search feature-branch delivery. PR #6 subsequently merged Search into main. The owner accepts the outstanding browser retest limitations for this branch delivery. The M7.4.6 findings and M7.4.6A remediation are documented with offline test evidence; independent review closure and browser retesting of those fixes are not claimed. Automated computer-use validation, targeted graph attribution and final-page pagination-focus retests, browser diagnostics, and runtime model verification remain pending.
+
+## M8 evidence-grounded AI explanations
+
+M8.1 completes design and investigation. See the [architecture and proposed contracts](ARCHITECTURE.md#m81-evidence-grounded-explanations--proposed) and the [parallel investigation record](EVIDENCE_PACK.md#m81-parallel-investigations-2026-12-15). The initial product flow is a single repository question, a scoped answer with clickable source, or a clear insufficient-evidence state. No schema change is planned.
+
+| Phase | Expected implementation and tests | Exit criteria |
+| --- | --- | --- |
+| M8.2 — Evidence and server contract | Add the Node POST route at `src/app/api/repositories/[repositoryId]/explanations/route.ts` and bounded retrieval, contracts, citation validation and service modules under `src/lib/explanations/`. Adapt existing search and pinned reads through typed server functions as needed. Inject a fake provider. Add unit and mocked route tests for pins, retrieval ranking and caps, excerpt boundaries including CRLF and astral characters, no-run and partial coverage, malicious instructions as data, unknown or cross-scope citations, malformed output, timeout, cancellation and capacity. | End-to-end route test returns canonical clickable evidence through a deterministic provider. Failures return safe statuses and preserve existing Search behavior. |
+| M8.3 — Explorer and optional provider adapter | Add a typed client and controller under `src/lib/client/` and an Explain workspace under `src/components/` integrated with `repository-explorer.tsx`, the shared run selection and pinned source viewer. Cover workspace persistence, refetch mismatch, stale scope and preview, canceled requests, retry and focus. Add the server-only direct HTTP adapter after provider approval. Mock HTTP to cover success, refusal, truncation, invalid payloads, upstream rate limits and transport failures. | Demonstrate submit → answer → citation → exact file/range using the fake and show insufficient evidence, partial coverage and retry. Keep paid calls disabled until approved. |
+| M8.4 — Acceptance and review | Run focused and default tests, lint, typecheck and production build. Independently review source pins, citation support, injection controls and resource cleanup. With separate authorization, use a disposable PostgreSQL fixture and fake provider for route integration. Exercise real desktop and mobile UI with a known question, missing run, partial coverage, insufficient evidence, provider error, scope switch during loading and UTF-16 highlighting. | Collect actual offline and browser outcomes, evaluate source support and abstention against labeled fixtures, record limitations and complete owner-approved delivery. Paid smoke tests and deployment require separate authorization. |
+
+A browser test may use the fake provider, so browser acceptance never needs paid credentials. For live provider quality evaluation, propose a small labeled public-repository question set covering a file purpose, a declaration and a dependency, an older snapshot, ambiguous or missing evidence, and injected text. Record citation relevance, whether the answer follows from the excerpt, correct abstention, usage and latency. Capture failures as well as passes. The M7 computer-use initialization blocker and targeted retest caveats still apply. Record whether browser checks were automated or owner-assisted and which paths were observed.
+
+Before enabling live generation, the owner selects provider, model and account, approves excerpt transfer and applicable retention settings, and agrees to a pilot spend and access limit. The owner separately authorizes a live smoke test and any public deployment. M8.2 can use deterministic fixtures independently of those decisions.
+
+### M8.2 backend implementation
+
+The Node POST route, lexical retrieval using existing Search and pinned reads, citation validation, and deterministic fixture are implemented. The backend is stateless and requires no data migration. See the [implemented contract and limits](ARCHITECTURE.md#m82-explanation-backend). M8.3 will integrate the explorer UI. Any external adapter and live evaluation require the owner's provider, data-transfer and spend approval. See Evidence Pack Stages 4 and 5 for validation and independent review.

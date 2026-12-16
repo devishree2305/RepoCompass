@@ -173,3 +173,11 @@ The owner supplied these task selections. Runtime verification remains pending. 
 | December 15, M7.4.6A remediation | GPT-6.2 Sol / Medium | Owner-selected. Restored default attribution, implemented final-page focus management, and reconciled browser and capability evidence. Runtime metadata remains unverified. |
 
 The owner narrowed the implementation scope and changed the model selection to troubleshoot the interrupted attempts. The cause of the interruptions remains unestablished.
+
+### M8.1 parallel planning
+
+Codex invoked three concurrent read-only agents for evidence retrieval, provider/security and product UI. The spawns used inherited configuration with no model or effort override. All three returned findings. Per-agent runtime metadata, reasoning effort, token counts and costs remain unverified. See the [agent outputs summary](EVIDENCE_PACK.md#m81-parallel-investigations-2026-12-15). The proposed application provider is a separate decision from the Codex model used for development. Model selection for the application requires owner approval and a small grounded-answer quality and usage evaluation.
+
+### M8.2 implementation and review
+
+The coordinator spawned three Codex agents for retrieval, provider/citation validation, and handler regressions after agreeing on shared contracts. The test agent then reviewed the integrated behavior using the repository-local review skill. Spawns used inherited settings without a model or effort override. Per-agent runtime metadata, reasoning effort, token counts and costs remain unverified. Product generation used a deterministic local fixture without any external model calls. No assertion about LLM reasoning quality follows from this fixture evidence.
