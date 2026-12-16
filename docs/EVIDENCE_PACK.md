@@ -220,6 +220,12 @@ The owner approved the architecture and requested the complete stateless explana
 
 Work was restricted to separate owned files. The implementation reuses existing scoped reads and Search admission, carries the exact indexed snapshot through the response, and distinguishes offline fixtures from live generation. No live provider or database validation took place.
 
+### M8.3 Explain and free-tier Groq implementation
+
+The owner chose GroqCloud GPT-OSS 120B for a zero-expenditure pilot and reported the organization dashboard limits of 10 requests per minute, 100 per day, 8,000 tokens per minute, and 200,000 per day. The coordinator used GPT-6.2 Sol / Medium as selected by the owner. Three concurrent Codex agents inherited configuration without overrides. The provider agent delivered the Groq transport, configuration and quota tests. The UI agent delivered Explain, its typed client, pinned preview, responsive panes and focused tests. The test agent delivered service integration regressions and independently reviewed the integration. The coordinator enforced consent and credential screening, integrated the explorer, adjusted evidence windows and resolved review findings. Runtime model and reasoning effort metadata remain unverified.
+
+The application restricts its own process usage and requires a free-plan acknowledgement. Shared organization use and account billing status remain outside the application. Live activation requires a controlled single-process deployment and restricted access. The owner must keep the account on its free plan and confirm the Groq retention settings. See [architecture](ARCHITECTURE.md#m83-explain-and-groq-pilot).
+
 ## Stage 4 — Test
 
 ### Objective
@@ -498,6 +504,20 @@ The focused run passed 108 tests across seven files. This includes 78 new explan
 
 A normal Next.js 16.5.0 production build passed in an isolated copy with locally installed dependencies and without local environment files. Its route table contains `/api/repositories/[repositoryId]/explanations`. The build preceded a test-only mock typing cleanup for three lint warnings. No application code changed after the build snapshot. The working tree's development type paths were preserved. Final lint and typecheck passed without diagnostics. Git whitespace checks passed for tracked changes and all 15 untracked files. Both focused and full test runs passed again after the test-only lint cleanup. PostgreSQL integration, live generation, browser acceptance and model quality evaluation remain pending.
 
+### M8.3 offline validation
+
+The focused run passed 125 tests across 12 files. The default suite passed 699 across 65 files, up 34 tests and five files from M8.2. Full lint and typecheck passed. The normal isolated production build compiled and listed the explanation route. Tracked and untracked whitespace checks passed. Coverage includes mocked transport, quota and abort behavior, consent before outbound work, credential filtering, typed client scope checks and initial workspace rendering. Browser interaction and live generation remain pending. No live Groq, PostgreSQL, migration or benchmark ran.
+
+### M8.4 owner-assisted Explain acceptance and offline reproduction
+
+The owner reported that an initial unavailable response changed to `consent_required` after correcting Groq configuration. This demonstrated the server's consent gate. The subsequent consented browser requests for “How does this repository connect to PostgreSQL?” and “Explain how the PostgreSQL connection pool is initialized in this file.” returned insufficient evidence. The second question focused `src/lib/db/pool.ts`. Its complete response returned `evidence_too_narrow` on commit `da3df472b51a806b5fe0cd801c791bf65bdb9313` with 147 indexed files and 147 stored-text files. The partial published run analyzed 129 of 133 eligible files. Request coverage reported six searches, four reads and truncated retrieval. This is owner-reported evidence of database retrieval and a validated provider abstention. The response contract only adds `generation` to answered results.
+
+Two parallel Codex agents investigated retrieval and provider behavior using inherited settings, with per-agent runtime metadata unverified. The retrieval agent reproduced the original answers offline using pinned public source available in local Git and mocked Search and provider dependencies, then implemented the private first-page implementation ordering. The review agent traced the response reason and independently checked both corrected prompts against a bounded set of pinned public files. No live PostgreSQL or Groq calls occurred in this remediation.
+
+The original repository-wide Search ranked Source by path before taking five items. In the local Git reconstruction, the pool file fell outside the first five literal Source matches for both terms. With file focus, the correct file was read first, but the search terms yielded no ranged hit for that file. Its fallback excerpt contained only the imports and type declaration. The excerpt survived context packing, so the reproduction rules out a minimum evidence count or secret filtering as the primary cause. The exact live prompt was neither captured nor reconstructed as fact.
+
+Regression tests exercise the old path-first abstention, the corrected repository-wide and focused questions, one-file support within the mocked Groq wire envelope, unrelated abstention, a generic focused overview, case-sensitive quoted terms and private outcome counters. Focused offline validation passed 167 tests across 13 files. The full default suite passed 711 tests across 66 files, up 12 tests and one file from M8.3. Full lint, typecheck, a normal production build in an isolated copy without environment files, and tracked and untracked whitespace checks passed. Logs contain bounded outcome codes and aggregate evidence counts only. Public insufficient-evidence reasons remain unchanged. Successful live answers and browser acceptance remain pending. Earlier M7 computer-use and browser caveats still apply.
+
 ## Stage 5 — Review
 
 ### Objective
@@ -598,6 +618,14 @@ The test agent applied the repository-local `repocompass-review` skill to the in
 - **P3.** Folding all terms for deduplication hid distinct case-sensitive Source literals. Preserve exact term identity so both explicit spellings can be searched. The integration also checks monotonic deadlines before dispatching work, including when timer delivery is delayed.
 
 The coordinating agent reconciled both findings and verified the fixes with focused and default regressions. The offline backend is ready with the stated caveats. No live SQL, provider evaluation or browser behavior was reviewed. The public-only scope relies on the current ingestion invariant. A future live adapter must enforce transport and model token limits and meet the documented consent, access and spend requirements.
+
+### M8.3 independent review
+
+The test agent applied the repository-local `repocompass-review` skill. It found that reopening the same citation could leave the preview loading, and switching citations could permit a stale preview read. It also found incomplete mobile scroll and focus restoration. The coordinator added synchronous cancellation of the previous source request, a fresh read attempt on every citation selection, scroll capture on entry to Source, and a connected-target check on return. The reviewer rechecked the fixes and returned ready with caveats. Actual focus, screen reader behavior, browser acceptance, and live provider behavior remain unverified. The M7 computer-use and browser limitations remain open.
+
+### M8.4 remediation review
+
+The independent reviewer reused the repository-local `repocompass-review` skill. The review followed the Search scope, file pin, exact citation ranges, context envelope, and diagnostic content. It confirmed that public Search ordering and continuation behavior stay separate from the internal first-page preference. It found a possible misclassified oversized response and two relevance edge cases. The remediation reports oversized answers as failures, keeps quoted terms case-sensitive during local ranking, and gives the existing generic selected-file suggestion a bounded declaration overview. The review verdict for the incident correction was ready with caveats. The owner-assisted retest must still confirm that real Groq answers both questions and opens the correct source.
 
 ## Stage 6 — Document
 
@@ -740,3 +768,11 @@ M7.2 implementation and validation are complete. The final owner-run PostgreSQL 
 ### M7.4.7 feature-branch delivery (2026-12-15)
 
 The owner authorized committing and normally pushing the RepoCompass Search workspace to `feat/m7-repository-search` while accepting the documented browser retest limitations. The change preserves the original independent review findings and the targeted offline remediation evidence above. Delivery does not establish independent review closure or browser acceptance of the remediation. Automated computer-use validation, targeted attribution and pagination-focus retests, browser diagnostics, and runtime model verification remain pending. The previously reported 587 default tests, 36 focused regression tests, lint, typecheck, isolated normal production build, and tracked/untracked whitespace checks are the accepted offline evidence; they were not rerun for delivery. The 13 owner-assisted M7.4.5 checks apply to the earlier implementation.
+
+### M8 final owner-assisted live acceptance (2026-12-16)
+
+The owner reported four Groq API calls in total. The first two attempts abstained. The earlier M8.4 record preserves the retrieval failures, root-cause analysis, bounded ranking and excerpt-window remediation, and offline regression evidence. After remediation, the owner confirmed successful real generation for “How does this repository connect to PostgreSQL?” without file focus and “Explain how the PostgreSQL connection pool is initialized in this file.” with src/lib/db/pool.ts focused. The focused answer identified DATABASE_URL configuration, missing or empty connection-string validation, pool initialization, a maximum of five connections, a 3,000 ms connection timeout and a 10,000 ms idle timeout. The owner confirmed that clicking src/lib/db/pool.ts:13–24 opened the correct source and highlighted that range. This is owner-assisted live acceptance. Automated browser testing and independent observation of the provider payload were not performed.
+
+The accepted offline evidence is 711 default tests across 66 files, 167 focused tests across 13 files, full lint and typecheck, an isolated production build, and tracked and untracked whitespace checks. Parallel investigation and implementation agents were demonstrated, as were repeated repocompass-review skill invocation and defect remediation. Runtime model and per-agent metadata remain unverified. These checks were not rerun for delivery.
+
+The owner authorized documentation, commit and normal feature-branch push. Broader real-model answer quality, dedicated PostgreSQL integration validation, detailed mobile and screen-reader acceptance, production deployment access and abuse controls, process-local quota limitations, unverified Zero Data Retention, runtime metadata verification and the outstanding M7 browser and computer-use limitations remain open.

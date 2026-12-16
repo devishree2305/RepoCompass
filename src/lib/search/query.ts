@@ -41,27 +41,43 @@ export const sourceScopeSql = `WITH snapshot AS (SELECT j.id,j.commit_sha ${snap
   FROM snapshot j CROSS JOIN budget`;
 
 const sourceOrder = 'path COLLATE "C",id';
-export const sourcePageSql = `WITH scope AS (SELECT j.id ${snapshot}),
+function buildSourcePageSql(implementationFirst: boolean) {
+  // Penalize explicit test, spec, fixture and mock words in paths, including
+  // integration-test helpers. The public Source page keeps its original order.
+  const rank = implementationFirst ? `,CASE
+      WHEN f.path COLLATE "C" ~* '(^|[./_-])(tests?|specs?|fixtures?|mocks?)([./_-]|$)' THEN 2
+      WHEN f.file_type='source' THEN 0 ELSE 1 END AS implementation_rank` : "";
+  const order = implementationFirst ? "implementation_rank," + sourceOrder : sourceOrder;
+  const projectionOrder = (implementationFirst ? "e.implementation_rank," : "") + 'e.path COLLATE "C",e.id';
+  const anchor = implementationFirst ? "" : ", anchor AS (SELECT * FROM matches WHERE id=$7::uuid)";
+  const seek = implementationFirst
+    ? "$7::uuid IS NULL"
+    : `$7::uuid IS NULL OR\n      (${sourceOrder}) > (SELECT ${sourceOrder} FROM anchor)`;
+  const valid = implementationFirst ? "$7::uuid IS NULL" : "$7::uuid IS NULL OR EXISTS(SELECT FROM anchor)";
+  return `WITH scope AS (SELECT j.id ${snapshot}),
   matches AS MATERIALIZED (
-    SELECT f.id,f.path FROM scope j JOIN repository_files f ON f.indexing_job_id=j.id
+    SELECT f.id,f.path${rank} FROM scope j JOIN repository_files f ON f.indexing_job_id=j.id
     WHERE $3::uuid IS NULL AND f.content IS NOT NULL
       AND ($5::text IS NULL OR f.language COLLATE "C"=$5)
       AND ($6::text IS NULL OR starts_with(f.path COLLATE "C",$6 || '/'))
       AND strpos(f.content COLLATE "C",$4::text)>0
-  ), anchor AS (SELECT * FROM matches WHERE id=$7::uuid),
+  )${anchor},
   page AS MATERIALIZED (
-    SELECT * FROM matches WHERE $7::uuid IS NULL OR
-      (${sourceOrder}) > (SELECT ${sourceOrder} FROM anchor)
-    ORDER BY ${sourceOrder} LIMIT $8::integer
-  ), emitted AS MATERIALIZED (SELECT * FROM page ORDER BY ${sourceOrder} LIMIT ($8::integer - 1))
-  SELECT true AS bounded, ($7::uuid IS NULL OR EXISTS(SELECT FROM anchor)) AS valid,
+    SELECT * FROM matches WHERE ${seek}
+    ORDER BY ${order} LIMIT $8::integer
+  ), emitted AS MATERIALIZED (SELECT * FROM page ORDER BY ${order} LIMIT ($8::integer - 1))
+  SELECT true AS bounded, (${valid}) AS valid,
     (SELECT count(*) FROM page) > ($8::integer - 1) AS "hasMore",
     coalesce((SELECT jsonb_agg(jsonb_build_object(
       'fileId',f.id,'path',f.path,'language',f.language,'fileType',f.file_type,
       'extension',f.extension,'sizeBytes',f.size_bytes,'isEntryPoint',f.is_entry_point,
-      'content',f.content) ORDER BY e.path COLLATE "C",e.id)
+      'content',f.content) ORDER BY ${projectionOrder})
       FROM emitted e JOIN repository_files f ON f.id=e.id
       JOIN scope j ON f.indexing_job_id=j.id),'[]'::jsonb) AS items`;
+}
+
+export const sourcePageSql = buildSourcePageSql(false);
+export const explanationSourcePageSql = buildSourcePageSql(true);
 
 const rankedOrder = 'tier,path COLLATE "C",pos,id';
 const position = (side: "start" | "end") => `jsonb_build_object('offset',s.${side}_offset,'line',s.${side}_line,'column',s.${side}_column)`;

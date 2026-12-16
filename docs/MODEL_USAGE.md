@@ -181,3 +181,11 @@ Codex invoked three concurrent read-only agents for evidence retrieval, provider
 ### M8.2 implementation and review
 
 The coordinator spawned three Codex agents for retrieval, provider/citation validation, and handler regressions after agreeing on shared contracts. The test agent then reviewed the integrated behavior using the repository-local review skill. Spawns used inherited settings without a model or effort override. Per-agent runtime metadata, reasoning effort, token counts and costs remain unverified. Product generation used a deterministic local fixture without any external model calls. No assertion about LLM reasoning quality follows from this fixture evidence.
+
+### M8.3 Explain and Groq
+
+The owner selected GPT-6.2 Sol / Medium for Codex implementation. Three concurrent agents used inherited configuration for provider, UI and test/review work. Runtime model, effort and usage metadata remain unverified. The product's selected model is GroqCloud `openai/gpt-oss-120b` on a free-tier account. Product adapter tests use mocked transport, with fixture-mode tests using deterministic local output.
+
+### M8.4 remediation and owner-assisted live acceptance
+
+Codex used parallel investigation and implementation agents and repeatedly invoked the repository-local repocompass-review skill for review and defect remediation. Runtime model, effort, per-agent attribution, token counts and costs remain unverified. The application used the selected GroqCloud openai/gpt-oss-120b model for the owner-reported live acceptance. Four API calls were reported, with two initial abstentions followed by two successful retests after retrieval remediation. The owner verified focused citation navigation and highlighting. This evidence is owner-assisted and does not establish automated browser acceptance or broader model quality. The Zero Data Retention setting remains unverified. Process-local quotas reset on restart and cannot enforce organization-wide limits.

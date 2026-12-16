@@ -20,16 +20,21 @@ const LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/g;
 
 const SENSITIVE_DIRECTORY = /^(?:\.git|\.aws|\.ssh|\.gnupg|secrets|credentials|private-keys)$/i;
 const SENSITIVE_NAME = /^(?:\.env(?:\..*)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|auth\.json|credentials?(?:\..*)?|secrets?(?:\..*)?|(?:id_rsa|id_dsa|id_ecdsa|id_ed25519|private_key)(?:\..*)?|.*(?:client[-_]?secret|service[-_]?account).*|.*\.(?:pem|key|p12|pfx|jks|keystore))$/i;
-const ADDITIONAL_CREDENTIAL = /\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{20,}|authorization\s*[:=]\s*["']?bearer[ \t]+[A-Za-z0-9._~-]{16,})/i;
+const ADDITIONAL_CREDENTIAL = /\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9_-]{20,}|authorization\s*[:=]\s*["']?bearer[ \t]+[A-Za-z0-9._~-]{16,})/i;
 
-export function prepareCitations(scope: Scope, drafts: readonly EvidenceDraft[]): Citation[] {
+export function isSafeExplanationText(text: string): boolean {
+  return inspectRepositoryFileBytes(Buffer.from(text)).kind === "accepted" && !ADDITIONAL_CREDENTIAL.test(text);
+}
+
+export function prepareCitations(scope: Scope, drafts: readonly EvidenceDraft[], onScreened?: () => void): Citation[] {
   const citations: Citation[] = [];
   const safeContent = new Map<string, boolean>();
   let serializedBytes = 2; // JSON array delimiters.
 
   for (const draft of drafts.slice(0, MAX_EXCERPTS)) {
     if (!scopeMatches(scope, draft) || !isUuid(draft.fileId) || !isSafeRelativePosixPath(draft.path) ||
-        !draft.path.isWellFormed() || isSensitivePath(draft.path)) continue;
+        !draft.path.isWellFormed()) continue;
+    if (isSensitivePath(draft.path)) { onScreened?.(); continue; }
     const { content, startOffset, endOffset } = draft;
     if (!Number.isSafeInteger(startOffset) || !Number.isSafeInteger(endOffset) ||
         startOffset < 0 || endOffset <= startOffset || endOffset > content.length ||
@@ -38,11 +43,9 @@ export function prepareCitations(scope: Scope, drafts: readonly EvidenceDraft[])
     const excerpt = content.slice(startOffset, endOffset);
     if (!excerpt.trim() || Buffer.byteLength(excerpt) > MAX_EXCERPT_BYTES) continue;
     if (!safeContent.has(content)) {
-      const bytes = Buffer.from(content);
-      safeContent.set(content, inspectRepositoryFileBytes(bytes).kind === "accepted" &&
-        !ADDITIONAL_CREDENTIAL.test(content));
+      safeContent.set(content, isSafeExplanationText(content));
     }
-    if (!safeContent.get(content)) continue;
+    if (!safeContent.get(content)) { onScreened?.(); continue; }
     if (citations.some((citation) => citation.fileId === draft.fileId &&
         citation.range.startOffset < endOffset && startOffset < citation.range.endOffset)) continue;
 

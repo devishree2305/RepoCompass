@@ -4,6 +4,7 @@ export interface ExplanationRequest {
   analysisRunId: string | null;
   question: string;
   focusFileId?: string;
+  groqConsent?: boolean;
 }
 
 export interface Scope {
@@ -51,7 +52,7 @@ export interface Section {
 }
 
 export type RetrievalResult =
-  | { kind: "ok"; scope: Scope; coverage: Coverage; evidence: EvidenceDraft[] }
+  | { kind: "ok"; scope: Scope; coverage: Coverage; evidence: EvidenceDraft[]; screenedFiles?: number }
   | { kind: "not_found" | "unavailable" };
 
 export type ExplanationResult = { scope: Scope; coverage: Coverage } & (

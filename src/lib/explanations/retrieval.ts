@@ -2,7 +2,7 @@ import { isUuid } from "../api/pagination";
 import { inspectRepositoryFileBytes, isSafeRelativePosixPath } from "../indexing/file-selection";
 import { MAX_STORED_CONTENT_BYTES, type RepositoryFileContentResult } from "../repositories/file-content-query";
 import { parseSearch, type Search } from "../search/params";
-import { search } from "../search/service";
+import { searchExplanationPage } from "../search/service";
 import { isRecord, type EvidenceDraft, type ExplanationRequest, type RetrievalResult, type Scope } from "./contracts";
 import { readExplanationFile, readExplanationReferences, readExplanationScope, type PinnedCoverage } from "./reads";
 
@@ -16,7 +16,7 @@ const RETRIEVAL_MS = 5_000;
 const SEARCH_PHASE_MS = 3_500;
 const STOP_WORDS = new Set((
   "a an and are about as be by can code could did do does for from have how i in is it me of on or please repository " +
-  "should show tell than that the their this to use using was were what when where which who why will with would you explain works work"
+  "should show tell than that the their this to use using was were what when where which who why will with would you explain works work file selected responsibilities responsibility purpose role roles overview summarize"
 ).split(" "));
 const SENSITIVE_PATH = /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|auth\.json|\.aws|\.ssh|\.gnupg|credentials?(?:\.[^/]*)?|secrets?(?:\.[^/]*)?|private-keys|(?:id_rsa|id_dsa|id_ecdsa|id_ed25519|private_key)(?:\.[^/]*)?|[^/]*(?:client[-_]?secret|service[-_]?account)[^/]*)(?:\/|$)|\.(?:pem|key|p12|pfx|jks|keystore)$/i;
 
@@ -27,7 +27,7 @@ interface RetrievalDependencies {
   references: typeof readExplanationReferences;
 }
 const defaults: RetrievalDependencies = {
-  search, scope: readExplanationScope, file: readExplanationFile, references: readExplanationReferences,
+  search: searchExplanationPage, scope: readExplanationScope, file: readExplanationFile, references: readExplanationReferences,
 };
 
 function foldAscii(value: string): string {
@@ -37,8 +37,10 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-export function extractQuestionTerms(question: string): string[] {
-  const found = new Map<string, { text: string; score: number; index: number }>();
+interface QuestionTerm { text: string; quoted: boolean }
+
+function rankedQuestionTerms(question: string, limit: number): QuestionTerm[] {
+  const found = new Map<string, QuestionTerm & { score: number; index: number }>();
   for (const match of question.matchAll(/\x60([^\x60]+)\x60|"([^"]+)"|([\p{L}\p{N}_$@][\p{L}\p{N}\p{M}_$@./-]*)/gu)) {
     const quoted = match[1] ?? match[2];
     const text = quoted?.trim() ?? match[3].replace(/[./-]+$/, "");
@@ -47,10 +49,14 @@ export function extractQuestionTerms(question: string): string[] {
         /[\p{Cc}\p{Cs}\u2028\u2029]/u.test(text) || (!quoted && STOP_WORDS.has(foldAscii(text)))) continue;
     const score = quoted ? 100 : /\/|\.\p{L}{1,6}$/u.test(text) ? 80 :
       /[\w][A-Z]|[_$]/.test(text) ? 60 : Math.min(length, 20);
-    if ((found.get(text)?.score ?? -1) < score) found.set(text, { text, score, index: match.index });
+    if ((found.get(text)?.score ?? -1) < score) found.set(text, { text, quoted: quoted !== undefined, score, index: match.index });
   }
   return [...found.values()].sort((a, b) => b.score - a.score || a.index - b.index)
-    .slice(0, MAX_TERMS).map(({ text }) => text);
+    .slice(0, limit).map(({ text, quoted }) => ({ text, quoted }));
+}
+
+export function extractQuestionTerms(question: string): string[] {
+  return rankedQuestionTerms(question, MAX_TERMS).map(term => term.text);
 }
 
 function searchQuery(input: ExplanationRequest, mode: Search["mode"], term: string): Search | null {
@@ -123,9 +129,9 @@ function hitScore(hit: Hit): number {
   switch (hit.mode) {
     case "path": base = path === term || fileName === term ? 48 : 25; break;
     case "symbol": base = foldAscii(hit.name ?? "") === term ? 64 : 35; break;
-    case "source": base = 40; break;
+    case "source": base = 56; break;
   }
-  return base - hit.termIndex * 3 - hit.pageIndex;
+  return base - hit.termIndex * 10 - hit.pageIndex;
 }
 
 function candidateScore(candidate: Candidate): number {
@@ -163,8 +169,9 @@ function validRange(content: string, startOffset: number, endOffset: number) {
   return startOffset < endOffset && validBoundary(content, startOffset) && validBoundary(content, endOffset);
 }
 
-function sourceWindow(content: string, start: number, end: number) {
-  const lineContext = content.slice(Math.max(0, start - 256), start);
+function sourceWindow(content: string, start: number, end: number, maxBytes: number, trailingLimit = 4) {
+  const lookback = maxBytes < MAX_EXCERPT_BYTES ? 64 : 256;
+  const lineContext = content.slice(Math.max(0, start - lookback), start);
   const lastLineBreak = Math.max(
     lineContext.lastIndexOf("\r"), lineContext.lastIndexOf("\n"),
     lineContext.lastIndexOf("\u2028"), lineContext.lastIndexOf("\u2029"),
@@ -178,16 +185,72 @@ function sourceWindow(content: string, start: number, end: number) {
     const nextOffset = nextBoundary(content, endOffset);
     const unit = content.slice(endOffset, nextOffset);
     bytes += Buffer.byteLength(unit);
-    if (bytes > MAX_EXCERPT_BYTES) break;
+    if (bytes > maxBytes) break;
     if (endOffset >= end && /[\r\n\u2028\u2029]/u.test(unit)) trailingLines++;
     endOffset = nextOffset;
-    if (trailingLines >= 4) break;
+    if (trailingLines >= trailingLimit) break;
   }
   return { startOffset, endOffset };
 }
 
+// Rank local passages using the broader question vocabulary without issuing
+// more searches. All offsets still refer to the original, unnormalized text.
+function localPassage(content: string, terms: readonly QuestionTerm[], maxBytes: number) {
+  const text = foldAscii(content);
+  const quotedKeys = new Set(terms.filter(term => term.quoted).map(term => foldAscii(term.text)));
+  const seen = new Set<string>();
+  const needles = terms.flatMap(term => {
+    const key = foldAscii(term.text);
+    if (!term.quoted && (quotedKeys.has(key) || seen.has(key))) return [];
+    if (!term.quoted) seen.add(key);
+    return [{ value: term.quoted ? term.text : key, haystack: term.quoted ? content : text }];
+  });
+  let best: { startOffset: number; endOffset: number; matches: number; weight: number } | undefined;
+  const anchors = new Set<number>();
+  for (const { value, haystack } of needles) {
+    let from = 0;
+    for (let occurrence = 0; occurrence < 8; occurrence++) {
+      const at = haystack.indexOf(value, from);
+      if (at === -1) break;
+      anchors.add(at);
+      from = at + value.length;
+    }
+  }
+  for (const anchor of anchors) {
+    const prefix = content.slice(Math.max(0, anchor - 192), anchor);
+    // Aim to capture surrounding statements, while bounding both the lines and bytes.
+    const breaks = [...prefix.matchAll(/\r\n|[\r\n\u2028\u2029]/g)];
+    const preceding = breaks.at(-4);
+    let startOffset = preceding
+      ? anchor - prefix.length + preceding.index + preceding[0].length
+      : anchor - prefix.length;
+    if (!validBoundary(content, startOffset)) startOffset++;
+    let endOffset = startOffset, bytes = 0, linesAfter = 0;
+    while (endOffset < content.length && linesAfter < 8) {
+      const next = nextBoundary(content, endOffset);
+      const unit = content.slice(endOffset, next);
+      bytes += Buffer.byteLength(unit);
+      if (bytes > maxBytes) break;
+      if (endOffset >= anchor && /[\r\n\u2028\u2029]/.test(unit)) linesAfter++;
+      endOffset = next;
+    }
+    if (endOffset <= anchor) continue;
+    let matches = 0, weight = 0;
+    for (const [index, { value, haystack }] of needles.entries()) {
+      if (!haystack.slice(startOffset, endOffset).includes(value)) continue;
+      matches++;
+      weight += needles.length - index;
+    }
+    if (!best || matches > best.matches || (matches === best.matches && weight > best.weight)) {
+      best = { startOffset, endOffset, matches, weight };
+    }
+  }
+  return best;
+}
+
 export async function retrieveEvidence(
   input: ExplanationRequest, parentSignal: AbortSignal, deps: RetrievalDependencies = defaults,
+  excerptBytes = MAX_EXCERPT_BYTES,
 ): Promise<RetrievalResult> {
   const now = performance.now();
   const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(RETRIEVAL_MS)]);
@@ -206,13 +269,15 @@ export async function retrieveEvidence(
     if (scope.repositoryId !== input.repositoryId || scope.snapshotId !== input.snapshotId ||
         scope.analysisRunId !== input.analysisRunId) return { kind: "unavailable" };
 
-    const terms = extractQuestionTerms(input.question);
+    const localTerms = rankedQuestionTerms(input.question, 8);
+    const terms = localTerms.slice(0, MAX_TERMS).map(term => term.text);
     const modes: Search["mode"][] = input.analysisRunId ? ["path", "symbol", "source"] : ["path", "source"];
     const candidates = new Map<string, Candidate>();
     if (input.focusFileId) candidates.set(input.focusFileId, {
       fileId: input.focusFileId, path: null, focus: true, hits: [],
     });
     const progress = { truncated: false, searches: 0, filesRead: 0 };
+    let screenedFiles = 0;
     searchTerms: for (const [termIndex, term] of terms.entries()) {
       for (const mode of modes) {
         if (searchExpired()) { progress.truncated = true; break searchTerms; }
@@ -242,6 +307,7 @@ export async function retrieveEvidence(
       compareText(a.path ?? "", b.path ?? "") || compareText(a.fileId, b.fileId));
     progress.truncated ||= ranked.length > MAX_FILES;
     const evidence: EvidenceDraft[] = [];
+    const localRank = new Map<EvidenceDraft, number>();
     let dependencyFileUsed = false;
     for (const candidate of ranked.slice(0, MAX_FILES)) {
       ensureActive();
@@ -249,7 +315,7 @@ export async function retrieveEvidence(
         progress.truncated = true;
         break;
       }
-      if (candidate.path && SENSITIVE_PATH.test(candidate.path)) { progress.truncated = true; continue; }
+      if (candidate.path && SENSITIVE_PATH.test(candidate.path)) { screenedFiles++; progress.truncated = true; continue; }
       progress.filesRead++;
       const result = await deps.file(scope, candidate.fileId, signal);
       ensureActive();
@@ -258,9 +324,19 @@ export async function retrieveEvidence(
       if (repositoryId !== scope.repositoryId || snapshot.id !== scope.snapshotId || snapshot.commitSha !== scope.commitSha ||
           file.id !== candidate.fileId || !isSafeRelativePosixPath(file.path) ||
           (candidate.path !== null && file.path !== candidate.path)) return { kind: "unavailable" };
-      if (SENSITIVE_PATH.test(file.path) || !file.content || file.content.length > MAX_STORED_CONTENT_BYTES || /\p{Cs}/u.test(file.content) ||
-          file.sizeBytes !== Buffer.byteLength(file.content) ||
-          inspectRepositoryFileBytes(Buffer.from(file.content), MAX_STORED_CONTENT_BYTES).kind !== "accepted") {
+      if (!file.content || file.content.length > MAX_STORED_CONTENT_BYTES || /\p{Cs}/u.test(file.content) ||
+          file.sizeBytes !== Buffer.byteLength(file.content)) {
+        progress.truncated = true;
+        continue;
+      }
+      if (SENSITIVE_PATH.test(file.path)) {
+        screenedFiles++;
+        progress.truncated = true;
+        continue;
+      }
+      const inspected = inspectRepositoryFileBytes(Buffer.from(file.content), MAX_STORED_CONTENT_BYTES);
+      if (inspected.kind !== "accepted") {
+        if (inspected.reason === "secret_content") screenedFiles++;
         progress.truncated = true;
         continue;
       }
@@ -269,20 +345,34 @@ export async function retrieveEvidence(
 
       function append(kind: EvidenceDraft["kind"], start: number, end: number) {
         if (!validRange(content, start, end)) { progress.truncated = true; return; }
-        const range = sourceWindow(content, start, end);
+        const range = sourceWindow(content, start, end, excerptBytes);
         if (!validRange(content, range.startOffset, range.endOffset)) { progress.truncated = true; return; }
         if (range.endOffset < end) {
           progress.truncated = true;
           if (kind === "source" || kind === "dependency") return;
         }
-        if (evidence.some((prior) => prior.fileId === file.id && prior.startOffset < range.endOffset &&
-            range.startOffset < prior.endOffset)) return;
+        addRange(kind, range.startOffset, range.endOffset);
+      }
+
+      function addRange(kind: EvidenceDraft["kind"], startOffset: number, endOffset: number, priority = 0) {
+        if (!validRange(content, startOffset, endOffset)) return;
+        if (evidence.some((prior) => prior.fileId === file.id && prior.startOffset < endOffset &&
+            startOffset < prior.endOffset)) return;
         if (evidence.length >= MAX_EXCERPTS) { progress.truncated = true; return; }
-        evidence.push({
+        const draft: EvidenceDraft = {
           repositoryId: scope.repositoryId, snapshotId: scope.snapshotId, fileId: file.id, path: file.path,
           analysisRunId: kind === "symbol" || kind === "dependency" ? scope.analysisRunId : null,
-          kind, content, ...range,
-        });
+          kind, content, startOffset, endOffset,
+        };
+        evidence.push(draft);
+        if (priority > 0) localRank.set(draft, priority);
+      }
+
+      if (candidate.focus || candidate.hits.some(hit => hit.mode === "source")) {
+        const passage = localPassage(content, localTerms, excerptBytes);
+        if (passage && (passage.matches >= 2 || (candidate.focus && passage.matches >= 1))) {
+          addRange("source", passage.startOffset, passage.endOffset, passage.matches);
+        }
       }
 
       for (const hit of candidate.hits.slice().sort((a, b) => hitScore(b) - hitScore(a))) {
@@ -295,7 +385,14 @@ export async function retrieveEvidence(
         }
         append(hit.mode, startOffset, endOffset);
       }
-      if (evidence.length === firstFileExcerpt && (candidate.focus || candidate.hits.some((hit) => hit.mode === "path"))) {
+      if (evidence.length === firstFileExcerpt && candidate.focus && localTerms.length === 0) {
+        const declaration = content.search(/^[ \t]*(?:(?:export|default|pub|async)[ \t]+)*(?:function|class|def|fn|struct|impl)\b/m);
+        const start = declaration < 0 ? content.search(/\S/u) : declaration;
+        if (start >= 0) {
+          const window = sourceWindow(content, start, nextBoundary(content, start), excerptBytes, 12);
+          addRange("path", window.startOffset, window.endOffset);
+        }
+      } else if (evidence.length === firstFileExcerpt && candidate.hits.some(hit => hit.mode === "path")) {
         const start = content.search(/\S/u);
         if (start >= 0) append("path", start, nextBoundary(content, start));
       }
@@ -321,7 +418,9 @@ export async function retrieveEvidence(
     if (expired() || (!evidence.length && searchExpired() && progress.truncated)) {
       return { kind: "unavailable" };
     }
-    return { kind: "ok", scope, coverage: { ...pinned.coverage, retrieval: progress }, evidence };
+    evidence.sort((a, b) => Number(b.fileId === input.focusFileId) - Number(a.fileId === input.focusFileId) ||
+      (localRank.get(b) ?? 0) - (localRank.get(a) ?? 0));
+    return { kind: "ok", scope, coverage: { ...pinned.coverage, retrieval: progress }, evidence, screenedFiles };
   } catch {
     return { kind: "unavailable" };
   }

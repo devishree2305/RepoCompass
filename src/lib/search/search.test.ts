@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PoolClient } from "pg";
 import { cursorFor, parseSearch } from "./params";
-import { search } from "./service";
-import { pageSql, sourceScopeSql, SOURCE_FILE_BYTES } from "./query";
+import { search, searchExplanationPage } from "./service";
+import { explanationSourcePageSql, pageSql, sourceScopeSql, SOURCE_FILE_BYTES } from "./query";
 import { sourceEvidence } from "./source-evidence";
 
 const repo = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
@@ -16,7 +16,7 @@ const sourceInput = { ...input, mode: "source", q: "%_" } as const;
 const signal = new AbortController().signal;
 function mockDb(options: { missing?: boolean; invalid?: boolean; partial?: boolean; items?: unknown[] } = {}) {
   const release = vi.fn();
-  const query = vi.fn(async (sql: string): Promise<{ rows: unknown[] }> => {
+  const query = vi.fn<(sql: string, values?: unknown[]) => Promise<{ rows: unknown[] }>>(async (sql) => {
     if (sql.includes("commit_sha")) return { rows: options.missing ? [] : [{
       commit_sha: "0".repeat(40), coverage: options.partial ? { basis: "published_symbols", complete: false } : { basis: "indexed_files" },
     }] };
@@ -100,6 +100,69 @@ describe("stored source search", () => {
       items: [{ fileId: id, snippet: { text: "%_", startOffset: 0 } }] });
     expect(page.items[0]).not.toHaveProperty("content");
     expect(db.query.mock.calls.at(-1)?.[0]).toBe("COMMIT");
+  });
+
+  it("ranks implementation before documentation and explicit test paths only for explanations", async () => {
+    const db = mockDb();
+    const query = { ...sourceInput, limit: 5 };
+    const fixture = [
+      "README.md",
+      "db/config.json",
+      "src/__tests__/fixture.ts",
+      "src/a.spec.ts",
+      "src/contest.ts",
+      "src/lib/db/integration-test-database.ts",
+      "src/lib/db/pool.ts",
+      "src/module.test.ts",
+    ].map(path => ({ fileId: id, path, content: "match %_", fileType: path.endsWith(".ts") ? "source" : "documentation" }));
+    const pathPenalty = explanationSourcePageSql.match(/~\* '([^']+)'/)?.[1];
+    expect(pathPenalty).toBeTruthy();
+    const testPath = new RegExp(pathPenalty!, "i");
+    for (const path of ["src/__tests__/fixture.ts", "src/a.spec.ts", "src/module.test.ts",
+      "src/lib/db/integration-test-database.ts", "src/mocks/stub.ts"]) expect(path).toMatch(testPath);
+    for (const path of ["src/contest.ts", "src/lib/db/pool.ts", "src/latest.ts"]) expect(path).not.toMatch(testPath);
+    expect(explanationSourcePageSql).toContain("THEN 2\n      WHEN f.file_type='source' THEN 0 ELSE 1");
+    expect(explanationSourcePageSql).toContain('ORDER BY implementation_rank,path COLLATE "C",id LIMIT $8::integer');
+    expect(explanationSourcePageSql).toContain('ORDER BY e.implementation_rank,e.path COLLATE "C",e.id');
+    expect(explanationSourcePageSql).toContain('strpos(f.content COLLATE "C",$4::text)>0');
+    expect(explanationSourcePageSql).not.toContain("anchor AS");
+
+    const publicSql = pageSql("source");
+    expect(publicSql).toContain('ORDER BY path COLLATE "C",id LIMIT $8::integer');
+    expect(publicSql).toContain("anchor AS");
+    expect(publicSql).not.toContain("implementation_rank");
+    db.query.mockImplementation(async sql => {
+      if (sql === sourceScopeSql) return { rows: [{ bounded: true, coverage: { indexedFiles: fixture.length } }] };
+      if (sql === explanationSourcePageSql || sql === publicSql) {
+        const rank = (item: typeof fixture[number]) => testPath.test(item.path) ? 2 : item.fileType === "source" ? 0 : 1;
+        const ordered = fixture.slice().sort((a, b) =>
+          (sql === explanationSourcePageSql ? rank(a) - rank(b) : 0) || (a.path < b.path ? -1 : 1));
+        return { rows: [{ bounded: true, valid: true, hasMore: true, items: ordered.slice(0, 5) }] };
+      }
+      return { rows: [] };
+    });
+    const explanations = await searchExplanationPage(query, signal, db.connect);
+    const publicPage = await search(query, signal, db.connect);
+    expect(explanations.status).toBe(200);
+    expect(publicPage.status).toBe(200);
+    const internalResult = await explanations.json();
+    const publicResult = await publicPage.json();
+    expect(internalResult.items.map((item: { path: string }) => item.path)).toEqual([
+      "src/contest.ts", "src/lib/db/pool.ts", "README.md", "db/config.json", "src/__tests__/fixture.ts",
+    ]);
+    expect(publicResult.items[0].path).toBe("README.md");
+    expect(internalResult.nextCursor).toBe("more");
+    expect(publicResult.nextCursor).toBe(cursorFor(query, id));
+    expect(db.query).toHaveBeenCalledWith(explanationSourcePageSql, [
+      repo, snapshot, null, "%_", null, null, null, 6,
+    ]);
+  });
+
+  it("rejects private continuation and oversized pages before checkout", async () => {
+    const connect = vi.fn();
+    expect((await searchExplanationPage({ ...sourceInput, anchor: id, limit: 5 }, signal, connect)).status).toBe(400);
+    expect((await searchExplanationPage({ ...sourceInput, limit: 6 }, signal, connect)).status).toBe(400);
+    expect(connect).not.toHaveBeenCalled();
   });
 });
 
@@ -215,7 +278,7 @@ describe("bounded search execution", () => {
     vi.useFakeTimers();
     const db=mockDb();let done!: (client:PoolClient)=>void;
     const pending=new Promise<PoolClient>(resolve=>{done=resolve;});
-    const runs=[search(input,signal,()=>pending),search(input,signal,()=>pending)];
+    const runs=[search(input,signal,()=>pending),searchExplanationPage({...input,limit:5},signal,()=>pending)];
     await vi.advanceTimersByTimeAsync(2001);
     expect((await Promise.all(runs)).map(r=>r.status)).toEqual([503,503]);
     expect((await search(input,signal,db.connect)).status).toBe(429);

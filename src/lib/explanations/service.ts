@@ -1,8 +1,9 @@
 import { Buffer } from "node:buffer";
 import { readApiJson } from "../api/read-api";
-import { prepareCitations, validateProviderOutput } from "./citations";
+import { isSafeExplanationText, prepareCitations, validateProviderOutput } from "./citations";
 import type { ExplanationRequest, ExplanationResult, RetrievalResult } from "./contracts";
 import { buildProviderInput, type Provider } from "./provider";
+import { GroqQuotaError, GroqResponseError } from "./groq";
 import { checkRequestHeaders, readExplanationRequest, type RequestError } from "./request";
 import { retrieveEvidence } from "./retrieval";
 
@@ -19,6 +20,8 @@ const errors = {
   invalid_request: [400, "The explanation request is invalid."],
   not_found: [404, "The requested repository scope was not found."],
   capacity_exceeded: [429, "Explanation capacity is temporarily full."],
+  consent_required: [403, "Consent is required to send your question and selected excerpts to Groq."],
+  quota_exceeded: [429, "The explanation quota is temporarily exhausted. Try again later."],
   provider_unavailable: [503, "Explanation generation is unavailable."],
   service_unavailable: [503, "Evidence retrieval is temporarily unavailable."],
   deadline_exceeded: [504, "The explanation request stopped before it could finish."],
@@ -30,18 +33,32 @@ function errorResponse(code: keyof typeof errors) {
   return readApiJson({ error: { code, message } }, status);
 }
 
+type DiagnosticOutcome = "no_relevant_evidence" | "evidence_screened" | "context_budget" |
+  "evidence_rejected" | "provider_abstained" | "provider_failed" | "answered";
+
+export interface ExplanationDiagnostic {
+  outcome: DiagnosticOutcome;
+  screenedFiles: number;
+  screenedDrafts: number;
+  retrievedExcerpts: number;
+  usableExcerpts: number;
+  promptExcerpts: number;
+}
+
 interface Options {
   provider?: Provider;
   retrieve?: (input: ExplanationRequest, signal: AbortSignal) => Promise<RetrievalResult>;
   deadlineMs?: number;
   providerDeadlineMs?: number;
+  recordDiagnostic?: (event: ExplanationDiagnostic) => void;
 }
 
 export function createExplanationHandler({
   provider,
-  retrieve = retrieveEvidence,
+  retrieve,
   deadlineMs = TOTAL_MS,
   providerDeadlineMs = PROVIDER_MS,
+  recordDiagnostic,
 }: Options = {}): (request: Request, repositoryId: string) => Promise<Response> {
   return async (request, repositoryId) => {
     const headerError = checkRequestHeaders(request, repositoryId);
@@ -68,6 +85,14 @@ export function createExplanationHandler({
       signal.throwIfAborted();
     }
 
+    let diagnosticSent = false;
+    const counts = { screenedFiles: 0, screenedDrafts: 0, retrievedExcerpts: 0, usableExcerpts: 0, promptExcerpts: 0 };
+    function report(outcome: DiagnosticOutcome) {
+      if (diagnosticSent || !recordDiagnostic) return;
+      diagnosticSent = true;
+      try { recordDiagnostic({ outcome, ...counts }); } catch { /* Diagnostics cannot alter the response. */ }
+    }
+
     async function execute(): Promise<Response> {
       let providerStarted = false;
       try {
@@ -80,7 +105,13 @@ export function createExplanationHandler({
           return errorResponse("provider_unavailable");
         }
 
-        const retrieved = await retrieve(input, signal);
+        if (provider.kind === "live") {
+          if (input.groqConsent !== true) return errorResponse("consent_required");
+          if (!isSafeExplanationText(input.question)) return errorResponse("invalid_request");
+        }
+
+        const retrieved = await (retrieve ? retrieve(input, signal) :
+          retrieveEvidence(input, signal, undefined, provider.kind === "live" ? 768 : undefined));
         checkDeadline();
         if (retrieved.kind !== "ok") {
           return errorResponse(retrieved.kind === "not_found" ? "not_found" : "service_unavailable");
@@ -89,9 +120,13 @@ export function createExplanationHandler({
         if (scope.repositoryId !== input.repositoryId || scope.snapshotId !== input.snapshotId ||
             scope.analysisRunId !== input.analysisRunId) return errorResponse("service_unavailable");
 
-        const evidence = prepareCitations(scope, retrieved.evidence);
-        const prompt = buildProviderInput(input.question, evidence, signal);
+        counts.screenedFiles = Math.min(4, retrieved.screenedFiles ?? 0);
+        counts.retrievedExcerpts = retrieved.evidence.length;
+        const evidence = prepareCitations(scope, retrieved.evidence, () => { counts.screenedDrafts++; });
+        counts.usableExcerpts = evidence.length;
+        const prompt = buildProviderInput(input.question, evidence, signal, provider.kind);
         const selected = new Set(prompt?.includedIds);
+        counts.promptExcerpts = selected.size;
         const scoped = {
           scope,
           coverage: {
@@ -104,6 +139,9 @@ export function createExplanationHandler({
           },
         };
         if (!prompt || !selected.size) {
+          report(evidence.length ? "context_budget" :
+            (counts.screenedFiles || counts.screenedDrafts) ? "evidence_screened" :
+            counts.retrievedExcerpts ? "evidence_rejected" : "no_relevant_evidence");
           return result({ ...scoped, status: "insufficient_evidence", reason: "no_usable_evidence" });
         }
 
@@ -116,16 +154,22 @@ export function createExplanationHandler({
           checkDeadline(providerUntil);
           const output = validateProviderOutput(raw, evidence.filter(item => selected.has(item.id)));
           checkDeadline(providerUntil);
-          if (!output) return errorResponse("invalid_provider_output");
+          if (!output) { report("provider_failed"); return errorResponse("invalid_provider_output"); }
           if (output.status === "insufficient_evidence") {
+            report("provider_abstained");
             return result({ ...scoped, status: output.status, reason: "evidence_too_narrow" });
           }
-          return result({ ...scoped, ...output, generation: provider.kind });
+          const response = result({ ...scoped, ...output, generation: provider.kind });
+          report(response.ok ? "answered" : "provider_failed");
+          return response;
         } finally {
           clearTimeout(providerTimer);
         }
-      } catch {
+      } catch (error) {
+        if (providerStarted) report("provider_failed");
         if (signal.aborted) return errorResponse("deadline_exceeded");
+        if (providerStarted && error instanceof GroqQuotaError) return errorResponse("quota_exceeded");
+        if (providerStarted && error instanceof GroqResponseError) return errorResponse("invalid_provider_output");
         return errorResponse(providerStarted ? "provider_unavailable" : "service_unavailable");
       } finally {
         clearTimeout(timer);

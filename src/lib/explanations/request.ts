@@ -4,7 +4,7 @@ import { hasJsonContentType, isSameOriginRequest } from "../api/request-headers"
 import { isRecord, type ExplanationRequest } from "./contracts";
 
 const MAX_BODY_BYTES = 4096;
-const ALLOWED_FIELDS = new Set(["question", "snapshotId", "analysisRunId", "focusFileId"]);
+const ALLOWED_FIELDS = new Set(["question", "snapshotId", "analysisRunId", "focusFileId", "groqConsent"]);
 
 export type RequestError = "cross_origin" | "unsupported_media_type" | "payload_too_large" | "invalid_request";
 
@@ -57,10 +57,11 @@ export async function readExplanationRequest(
 
 function parseBody(value: unknown, repositoryId: string): ExplanationRequest | null {
   if (!isRecord(value) || Object.keys(value).some(key => !ALLOWED_FIELDS.has(key))) return null;
-  const { question, snapshotId, analysisRunId, focusFileId } = value;
+  const { question, snapshotId, analysisRunId, focusFileId, groqConsent } = value;
   if (typeof question !== "string" || typeof snapshotId !== "string" || !isUuid(snapshotId) ||
       (analysisRunId !== null && (typeof analysisRunId !== "string" || !isUuid(analysisRunId))) ||
-      (focusFileId !== undefined && (typeof focusFileId !== "string" || !isUuid(focusFileId)))) return null;
+      (focusFileId !== undefined && (typeof focusFileId !== "string" || !isUuid(focusFileId))) ||
+      (groqConsent !== undefined && typeof groqConsent !== "boolean")) return null;
 
   const trimmed = question.trim();
   if (!trimmed || [...trimmed].length > 800 || Buffer.byteLength(trimmed) > 2048 ||
@@ -70,6 +71,7 @@ function parseBody(value: unknown, repositoryId: string): ExplanationRequest | n
     snapshotId: snapshotId.toLowerCase(),
     analysisRunId: analysisRunId?.toLowerCase() ?? null,
     question: trimmed,
+    ...(groqConsent === undefined ? {} : { groqConsent }),
     ...(focusFileId === undefined ? {} : { focusFileId: focusFileId.toLowerCase() }),
   };
 }

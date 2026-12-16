@@ -127,6 +127,22 @@ describe("bounded explanation retrieval", () => {
     expect(excerpt).not.toMatch(/\p{Cs}|\r$/u);
   });
 
+  it("keeps a literal match in a smaller live evidence window", async () => {
+    const d = deps();
+    const content = "const value = loadThing();" + "x".repeat(3000);
+    const startOffset = content.indexOf("loadThing");
+    d.search.mockImplementation(async (query) => searchPage(query, query.mode === "source"
+      ? [{ ...path(id(3), "src/module.ts"), location: { startOffset, endOffset: startOffset + 9 } }] : []));
+    d.file.mockResolvedValue(stored(id(3), "src/module.ts", content));
+    const result = await retrieveEvidence(request, controller().signal, d, 768);
+    expect(result.kind).toBe("ok");
+    if (result.kind !== "ok") return;
+    const [item] = result.evidence;
+    const excerpt = item.content.slice(item.startOffset, item.endOffset);
+    expect(excerpt).toContain("loadThing");
+    expect(Buffer.byteLength(excerpt)).toBe(768);
+  });
+
   it("omits sensitive file paths and text without returning evidence", async () => {
     const input = { ...request, focusFileId: id(3) };
     const d = deps(input);

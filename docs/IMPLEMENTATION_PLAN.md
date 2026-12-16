@@ -164,3 +164,21 @@ Before enabling live generation, the owner selects provider, model and account, 
 ### M8.2 backend implementation
 
 The Node POST route, lexical retrieval using existing Search and pinned reads, citation validation, and deterministic fixture are implemented. The backend is stateless and requires no data migration. See the [implemented contract and limits](ARCHITECTURE.md#m82-explanation-backend). M8.3 will integrate the explorer UI. Any external adapter and live evaluation require the owner's provider, data-transfer and spend approval. See Evidence Pack Stages 4 and 5 for validation and independent review.
+
+### M8.3 Explain and free-tier Groq integration
+
+The Explain workspace and opt-in Groq adapter implement the M8.3 explorer and provider phase. The owner selected GroqCloud GPT-OSS 120B for a zero-expenditure pilot, superseding the proposed OpenAI adapter. See [implementation and deployment controls](ARCHITECTURE.md#m83-explain-and-groq-pilot).
+
+M8.4 acceptance still covers real desktop and mobile focus and citation navigation, live PostgreSQL checks, and a separately authorized owner-assisted Groq smoke test. Real generation quality and the owner's retention setting remain unverified. Keep the M7 browser and computer-use limitations in the acceptance record.
+
+### M8.4 acceptance incident and retest
+
+The owner demonstrated server-side consent gating and completed retrieval on the indexed RepoCompass snapshot. Both PostgreSQL questions received insufficient evidence. The focused response reported a validated provider abstention. See [incident and offline reproduction](EVIDENCE_PACK.md#m84-owner-assisted-explain-acceptance-and-offline-reproduction).
+
+The correction ranks implementation code before documentation and test paths for private Explain Source discovery, scores bounded local passages from verified files using a wider question vocabulary, and prioritizes the selected file's relevant text during prompt packing. It shortens the instructions and retains the existing hard limits and public Search order. It adds safe server-side outcome counts for retrieval, filtering, prompt omission, abstention and failure.
+
+The next acceptance check is owner-assisted on the same pinned snapshot and published run. Retry the repository question without file focus and the focused pool question with `src/lib/db/pool.ts` selected. Confirm an answer cites the environment reference and pool initialization, and that the source opens at the cited range. If a request abstains again, record its reason and sanitized outcome counters. Live output quality, browser acceptance, and runtime model metadata are still pending.
+
+### M8 final feature-branch delivery
+
+The owner confirmed successful live retests of both PostgreSQL questions on December 16, including citation navigation and highlighting for the focused pool answer. The owner reported four total Groq calls, covering two earlier abstentions and two successful retests. The accepted offline validation and remediation chronology remain in the Evidence Pack. Feature-branch delivery leaves broader model quality evaluation, dedicated PostgreSQL integration validation, detailed mobile and screen-reader acceptance, production access and abuse controls, process-local quota limitations, unverified Zero Data Retention, runtime model and per-agent metadata verification, and outstanding M7 browser and computer-use limitations open.
