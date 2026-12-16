@@ -2,13 +2,27 @@ import type { PoolClient } from "pg";
 import { getPool } from "../db/pool";
 import { readApiError, readApiJson } from "../api/read-api";
 import { cursorFor, type Search } from "./params";
-import { pageSql, scopeSql, sourceScopeSql, SOURCE_FILE_BYTES, SOURCE_PAGE_BYTES } from "./query";
+import { explanationSourcePageSql, pageSql, scopeSql, sourceScopeSql, SOURCE_FILE_BYTES, SOURCE_PAGE_BYTES } from "./query";
 import { sourceEvidence } from "./source-evidence";
 
 const shared = globalThis as typeof globalThis & { repoCompassSearchSlots?: number };
 const unavailable = () => readApiError(503, "service_unavailable");
 
-export async function search(s: Search, signal: AbortSignal, connect = () => getPool().connect()) {
+const connectPool = () => getPool().connect();
+
+export function search(s: Search, signal: AbortSignal, connect = connectPool) {
+  return runSearch(s, signal, connect, false);
+}
+
+/** Internal retrieval may use a different first-page order and cannot paginate it. */
+export async function searchExplanationPage(s: Search, signal: AbortSignal, connect = connectPool) {
+  if (s.anchor !== null || !Number.isInteger(s.limit) || s.limit < 1 || s.limit > 5) {
+    return readApiError(400, "invalid_request");
+  }
+  return runSearch(s, signal, connect, true);
+}
+
+async function runSearch(s: Search, signal: AbortSignal, connect: typeof connectPool, explanation: boolean) {
   if ((shared.repoCompassSearchSlots ?? 0) >= 2) return readApiJson({
     error: { code: "capacity_exceeded", message: "Search capacity is temporarily full." },
   }, 429);
@@ -69,7 +83,8 @@ export async function search(s: Search, signal: AbortSignal, connect = () => get
       if (!scope) response = readApiError(404, "not_found");
       else if (Number(scope.coverage.indexedFiles) > 1000 || (source && scope.bounded !== true)) response = unavailable();
       else {
-        const page = (await query(pageSql(s.mode, s.anchor !== null), [s.repositoryId, s.snapshotId, s.analysisRunId,
+        const statement = explanation && source ? explanationSourcePageSql : pageSql(s.mode, s.anchor !== null);
+        const page = (await query(statement, [s.repositoryId, s.snapshotId, s.analysisRunId,
           s.q, s.language, s.directory, s.anchor, s.limit + 1])).rows[0];
         if (!page.bounded) response = unavailable();
         else if (!page.valid) response = readApiError(400, "invalid_request");
@@ -91,7 +106,7 @@ export async function search(s: Search, signal: AbortSignal, connect = () => get
           for (;;) {
             const last = items.at(-1);
             const nextCursor = (page.hasMore || items.length < page.items.length) && last ?
-              cursorFor(s, symbol ? last.symbolId : last.fileId) : null;
+              (explanation ? "more" : cursorFor(s, symbol ? last.symbolId : last.fileId)) : null;
             const body = { repositoryId: s.repositoryId, snapshotId: s.snapshotId, commitSha: scope.commit_sha,
               analysisRunId: s.analysisRunId, mode: s.mode, filters: { language: s.language, directory: s.directory },
               coverage: scope.coverage, items, nextCursor };

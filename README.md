@@ -163,3 +163,21 @@ npm start
 ```
 
 Deploy this app on a persistent Node.js runtime. The in-process indexing worker must not run in a serverless environment that may terminate the process between requests. It acquires a PostgreSQL advisory lock, recovers interrupted jobs, and then processes queued jobs. GitHub REST API quota and the process-local shared submission limiter remain deployment constraints.
+
+### Explain workspace
+
+Explain accepts a repository question and offers source citations tied to the selected indexed snapshot. It reports evidence coverage and may abstain when evidence is insufficient. Citation clicks open the verified source location. Generated explanations can be inaccurate.
+
+For a restricted single-instance Groq pilot, confirm that the account remains on the free plan and review its privacy settings. In your ignored `.env.local`, set:
+
+```dotenv
+REPOCOMPASS_EXPLANATIONS_PROVIDER=groq
+REPOCOMPASS_GROQ_FREE_TIER=1
+GROQ_API_KEY=<your-server-only-key>
+```
+
+Remove `REPOCOMPASS_EXPLANATIONS_FAKE` if present and restart the development process. Open an indexed public repository that you are authorized to process. In Explain, review and explicitly accept transmission of your question and selected source excerpts before asking. Omit credentials and confidential text. Enable Zero Data Retention in the Groq Console if available for your account and requirements. RepoCompass does not inspect that setting. See [Groq data controls](https://console.groq.com/docs/your-data).
+
+For a local fixture demo set only `REPOCOMPASS_EXPLANATIONS_FAKE=1` and restart in development mode. Fixture responses are labeled. Live and fixture opt-ins conflict and disable the provider. The default is disabled.
+
+The app applies rolling quotas per process. These reset on restart and cannot account for other applications or instances sharing the Groq organization. Keep the account on the free plan and restrict live access before enabling it. See [architecture](docs/ARCHITECTURE.md#m83-explain-and-groq-pilot) for limits.

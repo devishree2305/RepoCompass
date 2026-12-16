@@ -24,6 +24,7 @@ import { SourceCodeViewer } from "./source-code-viewer";
 import { CopyCommitSha } from "./copy-commit-sha";
 import { AnalysisWorkbench } from "./analysis-workbench";
 import { useAnalysisContext } from "./use-analysis-context";
+import { ExplainWorkspace } from "./explain-workspace";
 import { RepositorySearch } from "./repository-search";
 import { useRepositorySearch } from "./use-repository-search";
 
@@ -42,7 +43,7 @@ function RepositoryExplorerSession({ repositoryId, initialSnapshotId }: { reposi
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [snapshotChoice, setSnapshotChoice] = useState(initialSnapshotId ?? "latest");
-  const [workspaceMode, setWorkspaceMode] = useState<"code" | "dependencies" | "search">("code");
+  const [workspaceMode, setWorkspaceMode] = useState<"code" | "dependencies" | "search" | "explain">("code");
   const [fileNavigationCollapsed, setFileNavigationCollapsed] = useState(false);
   const [graphSelectedFileId, setGraphSelectedFileId] = useState<string | null>(null);
   const [highlightRange, setHighlightRange] = useState<{ start: number; end: number } | null>(null);
@@ -168,6 +169,7 @@ function RepositoryExplorerSession({ repositoryId, initialSnapshotId }: { reposi
         <button type="button" aria-current={workspaceMode === "code" ? "page" : undefined} onClick={() => setWorkspaceMode("code")}>Code explorer</button>
         <button type="button" aria-current={workspaceMode === "dependencies" ? "page" : undefined} onClick={() => { if (!graphSelectedFileId && explorer.selectedFile) setGraphSelectedFileId(explorer.selectedFile.fileId); setWorkspaceMode("dependencies"); }}>Dependency explorer</button>
         <button type="button" aria-current={workspaceMode === "search" ? "page" : undefined} onClick={() => setWorkspaceMode("search")}>Search</button>
+        <button type="button" aria-current={workspaceMode === "explain" ? "page" : undefined} onClick={() => setWorkspaceMode("explain")}>Explain</button>
       </nav>}
 
       {explorer.phase === "loading" && <div className="state-panel explorer-loading" role="status"><span className="spinner" aria-hidden="true" /> Resolving successful snapshot…</div>}
@@ -193,6 +195,9 @@ function RepositoryExplorerSession({ repositoryId, initialSnapshotId }: { reposi
       </div> : null}
       <div hidden={workspaceMode !== "search"}>
         <RepositorySearch scope={searchScope} search={search} analysis={analysis} readFile={readSearchFile} active={workspaceMode === "search"} />
+      </div>
+      <div hidden={workspaceMode !== "explain"}>
+        <ExplainWorkspace scope={searchScope} selectedFile={explorer.selectedFile} readFile={readSearchFile} active={workspaceMode === "explain"} commitSha={explorer.snapshot?.commitSha ?? null} />
       </div>
       </>}
     </section>
