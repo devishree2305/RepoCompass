@@ -22,6 +22,7 @@ Model usage and verification limits are tracked in `docs/MODEL_USAGE.md`. This E
 | Codex capabilities | [M9.1 configured automation and manual review](#m91-scheduled-engineering-health-review-2026-12-17), [parallel planning](#m81-parallel-investigations-2026-12-15), [backend review](#m82-independent-review-2026-12-15), [remediation review](#m84-remediation-review) and the repository-local review skill demonstrate coordinated agents and reusable review guidance. |
 | Model and effort discipline | [Model usage](MODEL_USAGE.md) separates owner-selected settings, aggregate runtime records and attribution gaps. |
 | Working product | [M8 acceptance](#m8-final-owner-assisted-live-acceptance-2026-12-16), [offline validation](#m84-owner-assisted-explain-acceptance-and-offline-reproduction) and [PR #7](https://github.com/devishree2305/RepoCompass/pull/7) document grounded answers and source navigation. |
+| Architecture visualization | [System, ingestion and explanation diagrams](ARCHITECTURE.md#system-architecture) document implemented boundaries and remaining limits. |
 | Originality | [Architecture](ARCHITECTURE.md) and [M8 implementation](#m82-backend-and-parallel-implementation-2026-12-15) connect snapshot-pinned understanding, bounded static analysis, searchable source evidence, grounded explanations and validated citation locations with source navigation. |
 
 This index points to project evidence without assigning a competition score or independently verifying competition rules.
@@ -57,9 +58,12 @@ One summary row per calendar day, based on dated lifecycle evidence and availabl
 | 2026-12-14 | M7.3 performance acceptance and M7.4 planning, design and foundation | Corrected benchmark queries and diagnostics, created and invoked the review skill, and recorded the owner's passing M7.3 acceptance. Inspected the explorer, generated desktop and mobile proposals, and delivered M7.4.3A after two interrupted attempts. | Understand, Plan, Build, Test, Review, Document | Stages 1–6 and [benchmark measurements](REPOSITORY_SEARCH.md). |
 | 2026-12-15 | M7.4 workspace, validation, review and remediation | Implemented the Search workspace and verified it offline. Computer use stopped before navigation. The owner passed 13 manual checks and reported an attribution warning. The independent review identified three findings, followed by targeted remediation. Browser retesting and independent review closure remain pending. The owner authorized feature-branch delivery with these caveats; M7.4.7 records the commit and push. | Build, Test, Review, Document, Ship, Plan | Stages 2–7, [browser checklist](REPOSITORY_SEARCH.md#m745-browser-acceptance-checklist), [PR #6](https://github.com/devishree2305/RepoCompass/pull/6) and [M8.1 planning](#m81-parallel-investigations-2026-12-15). |
 | 2026-12-16 | M8.2–M8.5 grounded explanations | Completed the backend begun December 15, integrated Explain and Groq, investigated two live abstentions, remediated retrieval and recorded two successful owner-assisted retests. Delivered the feature and merged PR #7. | Build, Test, Review, Document, Ship | [Backend](#m82-backend-and-parallel-implementation-2026-12-15), [M8.4](#m84-owner-assisted-explain-acceptance-and-offline-reproduction), [acceptance](#m8-final-owner-assisted-live-acceptance-2026-12-16), [delivery](#m85-feature-delivery-2026-12-16). |
-| 2026-12-17 | M9.1 scheduled engineering health review | Configured the native review, recorded the owner-assisted manual run and corrected its README finding; recurring execution remains unobserved. | Plan, Review, Document, Automate | [M9.1 automation](#m91-scheduled-engineering-health-review-2026-12-17); [PR #8](https://github.com/devishree2305/RepoCompass/pull/8). |
+| 2026-12-17 | M9.1 scheduled engineering health review and M9.2 architecture diagrams | Configured the native review, recorded its manual run, corrected the README finding, and created and refined source-mapped diagrams after owner browser rendering and external screenshot review. The owner accepted the revised diagrams. Recurring execution remains pending. | Understand, Plan, Build, Review, Document, Automate | [M9.1 automation](#m91-scheduled-engineering-health-review-2026-12-17); [PR #8](https://github.com/devishree2305/RepoCompass/pull/8). |
 
 ## Stage 1 — Understand
+
+M9.2 inspected submission, worker coordination, analysis persistence, search retrieval, provider and citation handling, API routes and migrations to map the implemented topology.
+
 
 ### Objective
 
@@ -82,6 +86,9 @@ Establish the problem, intended users, repository-understanding workflow, constr
 At initial project framing, implementation and tests were pending. Record later user research or validation evidence here if it informs understanding. Deployment and automation are not applicable at this stage so far.
 
 ## Stage 2 — Plan
+
+M9.2 planned three editable SVGs for system boundaries, ingestion and analysis, and grounded explanation flow, retaining operational and acceptance limits.
+
 
 ### Objective
 
@@ -133,6 +140,9 @@ The three agents finished their investigations without repository edits or Git w
 M7's automated computer-use attempts stopped before navigation. Targeted attribution and pagination-focus retests, browser diagnostics, independent review closure and runtime model verification remain pending. The owner's 13 earlier browser checks remain recorded in Stage 4.
 
 ## Stage 3 — Build
+
+M9.2 created three native SVG diagrams under [diagrams](diagrams/), using repository implementation evidence and without changing application code.
+
 
 ### Objective
 
@@ -544,6 +554,9 @@ The owner authorized documentation, commit and normal feature-branch push. Broad
 
 ## Stage 5 — Review
 
+M9.2 checked the diagrams against the in-process worker, separate indexing and analysis outcomes, and live explanation consent, retrieval, screening, quota and citation order. XML parsing, unique IDs, marker references and external-resource checks passed. An attempted local headless Edge rendering produced no image. The owner subsequently rendered all three initial SVGs successfully in a browser. External ChatGPT-assisted screenshot review found readable text and consistent styling, and identified connector routing and unclear flow between rows. M9.2.1 routed SQL around the worker, showed PostgreSQL-backed claiming and worker GitHub reads, connected the numbered ingestion and explanation stages, separated snapshot reads from analysis, and distinguished Groq adapter checks from external dispatch. The refinement was checked with SVG structure, text width, documentation links and Git whitespace checks. The owner subsequently confirmed final visual acceptance of all three revised diagrams.
+
+
 The December 17 owner-assisted manual automation report confirmed a low-severity stale README overview describing Search and AI explanations as planned. It sampled rather than comprehensively audited the application and could not independently retrieve current PR or CI results. See [M9.1](#m91-scheduled-engineering-health-review-2026-12-17).
 
 
@@ -655,6 +668,9 @@ The test agent applied the repository-local `repocompass-review` skill. It found
 The independent reviewer reused the repository-local `repocompass-review` skill. The review followed the Search scope, file pin, exact citation ranges, context envelope, and diagnostic content. It confirmed that public Search ordering and continuation behavior stay separate from the internal first-page preference. It found a possible misclassified oversized response and two relevance edge cases. The remediation reports oversized answers as failures, keeps quoted terms case-sensitive during local ranking, and gives the existing generic selected-file suggestion a bounded declaration overview. The review verdict for the incident correction was ready with caveats. The owner-assisted retest must still confirm that real Groq answers both questions and opens the correct source.
 
 ## Stage 6 — Document
+
+The owner confirmed final visual acceptance after the M9.2.1 refinements. The diagrams were prepared for feature-branch delivery. M9.2 integrated the diagrams and source links in the README and architecture documentation, and recorded model selection and milestone status. No image generation or computer-use capability was invoked.
+
 
 On December 17, the README overview was corrected to describe delivered Search and grounded Explain capabilities and their consent and quota limits, addressing the manual review finding. M9.1 evidence, model attribution and remaining acceptance were reconciled.
 
@@ -799,10 +815,10 @@ The Git baseline was synchronized to merge commit `0f9b27cdcef52b2b813865ff069c4
 
 The GitHub Actions CI foundation is implemented and its first hosted run succeeded. Codex reviewed PRs #1 and #3 (Stage 5). The repository-local review skill was created and validated, then invoked repeatedly, including by review subagents, as recorded in Stage 5. Native Codex automation is configured and manually exercised; its first recurring run remains unverified. Hosted deployment and a runnable release remain pending. Local validation commands and manually executed PostgreSQL integration tests are not CI automation.
 
-## Interim challenge summary through M9.1
+## Interim challenge summary through M9.2
 
 - Delivered capabilities include public repository indexing, bounded static analysis, exploration, dependency mapping, snapshot-pinned Search and grounded Explain with validated source navigation.
 - Broader model evaluation, dedicated PostgreSQL validation of new retrieval, detailed mobile and screen-reader acceptance, production access and abuse controls, durable quotas and ZDR verification remain open. Runtime task and agent attribution and M7 targeted browser and computer-use checks remain incomplete.
 - [Stage 4](#stage-4--test) and [Stage 5](#stage-5--review) distinguish offline tests, owner-assisted acceptance and review findings. Hosted CI passed; it does not establish broader live model quality.
-- Hosted deployment and a runnable release remain pending. GitHub Actions CI is active. Native Codex automation is configured and its owner-assisted manual review completed; recurring execution remains unverified. Architecture visualization remains pending.
+- Hosted deployment and a runnable release remain pending. GitHub Actions CI is active. Native Codex automation is configured and its owner-assisted manual review completed; recurring execution remains unverified. Architecture diagrams were refined after initial owner browser rendering and external screenshot review. The owner confirmed final visual acceptance of the revision.
 - Preserve evidence provenance and test retrieval against real questions before expanding deployment. See [model usage](MODEL_USAGE.md) for selection and metadata limits.

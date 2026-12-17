@@ -21,6 +21,12 @@ The application accepts a public GitHub repository, indexes a bounded set of fil
 - **Analysis:** M6.1/M6.2 provide a replaceable parser interface and TypeScript Compiler API parser for JavaScript/TypeScript syntax, syntactic symbol and module-reference extraction, snapshot-manifest path resolution, and bounded file-level dependency graph summaries with incomplete-coverage accounting. M6.3 persists versioned run/file/symbol/reference records using migration 0002 and guarded parameterized persistence operations. M6.4 schedules and executes those runs inside the existing persistent indexing worker. M6.5 exposes snapshot/run-pinned status, symbol, directional dependency, and bounded graph read APIs. M6.6 presents these through a snapshot/run-pinned analysis workspace and a lazy-loaded React Flow/Dagre graph explorer; see the M6.6 UI decision below. The user reports applying 0002 to the dedicated `repocompass_test` database and later to development database `repocompass`, verifying all seven tables. Historical 17/17, 16/17, fixture correction, serialized-file follow-up, and the latest 20/20 M6.4 integration pass are retained in the Evidence Pack with user/Codex attribution. The user also reports a successful persistent production-server analysis smoke against `expressjs/morgan`; two root-directory CommonJS references remain unsupported because package `main`/`exports` metadata is not loaded. Existing indexing recognizes language labels but does not detect entry points; it currently stores `is_entry_point = false`.
 - **Explanations:** A replaceable AI provider interface. Application use cases depend on the interface and pass repository evidence as context; provider-specific SDKs and configuration remain behind an adapter. No AI vendor is selected by this initial architecture.
 
+## System architecture
+
+![System architecture](diagrams/system-architecture.svg)
+
+The worker runs in the persistent Node application, not as a separate deployed service. The API persists queued jobs in PostgreSQL. The worker claims them from PostgreSQL and uses the GitHub client to fetch content pinned to the job commit. Solid arrows show individual calls, including SQL operations. The persisted job lifecycle is asynchronous. The external GitHub and optional Groq services cross application trust boundaries; credentials remain server-side. See [startup](../src/instrumentation.ts), [worker coordination](../src/lib/indexing/worker.ts), [database pool](../src/lib/db/pool.ts), [GitHub client](../src/lib/github/client.ts) and [Groq adapter](../src/lib/explanations/groq.ts). Production access and abuse controls remain pending.
+
 ## Initial topology
 
 ```mermaid
@@ -168,6 +174,12 @@ All SQL is parameterized with narrow projections. Existing migration 0002 indexe
 
 Future dependency exploration UI must include an accessible, keyboard-usable dependency list alongside a bounded interactive visual graph. The server graph API is implemented; its visual presentation remains planned.
 
+## Ingestion and analysis lifecycle
+
+![Repository ingestion and static analysis](diagrams/repository-ingestion.svg)
+
+Indexing and analysis have independent outcomes. Failed indexing preserves the previous successful snapshot; published analysis can have partial coverage. The lifecycle is implemented by [submission](../src/lib/repositories/submission.ts), [indexing worker](../src/lib/indexing/worker.ts), [file selection](../src/lib/indexing/file-selection.ts), [analysis worker](../src/lib/analysis/worker.ts), [analysis persistence](../src/lib/analysis/persistence.ts) and [analysis migration](../db/migrations/0002_create_analysis_tables.sql). Parsing is bounded and syntactic, not runtime execution or complete semantic analysis.
+
 ## Bounded file selection and content validation
 
 `src/lib/indexing/file-selection.ts` validates normalized relative POSIX paths, classifies files, detects common languages, and excludes symlinks, submodules, generated/dependency paths, known binary extensions, oversized files, and credential-oriented paths. Retrieved bytes are size-checked, rejected when binary or invalid UTF-8, screened for a conservative set of known secret formats, and SHA-256 hashed in their original byte form only when accepted. UTF-8 BOMs are preserved so stored text round-trips to the hashed bytes. Default limits are 10,000 tree entries, 1,000 selected blobs, 256 KiB per file, and 20 MiB aggregate selected content. Per-file oversize is a counted file exclusion; tree, selected-blob, aggregate-size, or malformed-tree limit outcomes fail the selection for the whole job. The worker fetches blobs with concurrency four and enforces a five-minute overall job deadline. Secret scanning is heuristic: unknown credentials may pass and benign text may match a known pattern. GitHub's unauthenticated REST quota can be consumed quickly by one blob request per file; rate-limit responses are surfaced safely, and file caps do not guarantee quota availability.
@@ -297,6 +309,12 @@ The process admits at most two active explanations across requests. Each request
 The server screens paths and stored text, creates up to eight nonoverlapping excerpts of 2 KiB each, and mints request-local evidence IDs. The serialized citation set is capped at 12 KiB. Before passing the prompt to a provider, it charges each UTF-8 byte of the fixed instructions, schema and JSON context plus a fixed envelope allowance against 6,000. This is a conservative local envelope for byte-based tokenizers. A live adapter must enforce the final model-specific limit, including framing, and pass the 800-token cap to the provider. The interface allows one call and no automatic retry. The provider output validator caps raw JSON at 64 KiB and accepts up to six cited sections. The final HTTP response is capped at 32 KiB. It returns canonical server-generated citation locations for supplied evidence IDs only. Citation location and source integrity are verifiable. The relationship between the generated prose and the evidence remains a semantic judgment.
 
 A valid request returns `503 provider_unavailable` by default. In a local Next.js development process only, `REPOCOMPASS_EXPLANATIONS_FAKE=1` explicitly enables a canned fixture. Successful fixture responses include `generation: "fixture"`. The fixture supports failure modes through test injection. The API has no external adapter or credential configuration. See the M8.1 provider comparison for the proposed next adapter. Before live use, approve provider and model, privacy and retention terms, excerpt transfer, and a spend limit. Set up authentication or a controlled pilot boundary, rate limits and provider-side usage controls before exposing generation publicly.
+
+## Explanation request lifecycle
+
+![Evidence-grounded explanations](diagrams/grounded-explanations.svg)
+
+For live generation consent and question screening precede retrieval. Retrieval screens candidate content; citation preparation screens excerpts before context budgeting. The Groq adapter checks input size and reserves process-local quota before dispatch. The server validates returned citation identifiers against selected server-owned evidence; valid locations do not guarantee semantic correctness. See [service](../src/lib/explanations/service.ts), [retrieval](../src/lib/explanations/retrieval.ts), [citation validation](../src/lib/explanations/citations.ts), [provider](../src/lib/explanations/provider.ts), [Groq adapter](../src/lib/explanations/groq.ts) and [workspace](../src/components/explain-workspace.tsx). Production access controls remain pending.
 
 ## M8.3 Explain and Groq pilot
 

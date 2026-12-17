@@ -194,6 +194,14 @@ These settings are owner-selected. Agents inherited configuration without overri
 The owner selected GPT-6.1 Terra / Medium for the scheduled bounded engineering review; Medium suits the cross-cutting review of security, isolation and release evidence. Owner-supplied configuration and execution screenshots show that selection, daily 9:00 AM scheduling, RepoCompass, a new chat each run and all-run notifications. The owner confirmed Asia/Kolkata as intended, although the timezone was not visible in the screenshot. The owner initiated a completed manual execution. The displayed configuration does not independently verify actual runtime metadata, and the first recurring execution remains unobserved. See [M9.1 evidence](EVIDENCE_PACK.md#m91-scheduled-engineering-health-review-2026-12-17).
 
 The owner selected GPT-6 Luna / Light for this documentation correction and delivery task; Light is appropriate for a bounded reconciliation of supplied evidence. This selection is owner-reported, not independently verified runtime metadata. Historical aggregate counts are unchanged.
+### M9.2 architecture visualization — December 17
+
+The owner selected GPT-6.2 Sol / Medium for cross-component architecture inspection and accurate visualization. Medium suits the bounded verification and diagram design without proposing a new high-risk architecture. The selection is owner-reported; runtime metadata was not independently verified. Historical aggregate counts remain unchanged.
+
+The owner also selected GPT-6.2 Sol / Medium for the December 17 M9.2.1 refinement. The work used the owner's browser rendering results and an external ChatGPT-assisted screenshot review to refine diagram routing and check it against the source. Runtime metadata was not independently verified. The owner subsequently confirmed final visual acceptance.
+
+For M9.2 delivery the owner selected GPT-6 Luna / Light, appropriate for bounded documentation reconciliation and Git delivery. Runtime attribution was not independently verified. Historical counts remain unchanged.
+
 ### Owner-supplied runtime extraction — December 14–16
 
 The owner ran a PowerShell metadata-only extraction across local Codex session creation dates, filtering `turn_context` strictly later than 2026-12-14T16:34:41Z. External ChatGPT-assisted analysis counted the supplied output. The first record was 2026-12-14T16:47:43.529Z and the last was 2026-12-16T15:42:48.834Z. All dates and timestamps below are UTC.

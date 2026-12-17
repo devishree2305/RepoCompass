@@ -4,6 +4,12 @@
 
 RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring successful snapshots with a read-only source viewer. The backend provides GitHub ingestion, bounded in-process indexing and analysis workers, and snapshot-pinned repository/file APIs. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest dependency resolution, versioned PostgreSQL persistence, and automatic analysis. M6.5 provides read-only analysis APIs; M6.6 adds a dedicated dependency explorer with an interactive, bounded graph. M6.6 is merged to `main`; its hosted CI passed, while targeted browser retesting of the three review fixes remains outstanding. M6.7's focused analysis hardening review found no release-critical application defect; bounded TypeScript path-alias support remains deferred. Path, Symbol and Source search and evidence-grounded AI explanations are implemented, with validated citation locations and source navigation. Optional Groq integration requires explicit consent and uses bounded process-local quotas.
 
+## Architecture
+
+![System architecture](docs/diagrams/system-architecture.svg)
+
+See the [architecture documentation](docs/ARCHITECTURE.md) for ingestion, analysis, explanations and operational limits.
+
 ## Requirements
 
 - Node.js 22.12 or newer (the project is configured for Node.js 22.12.0).

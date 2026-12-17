@@ -186,6 +186,6 @@ The owner confirmed successful live retests of both PostgreSQL questions on Dece
 ## M9 release readiness
 
 - **M9.1 — Scheduled engineering health automation: configuration and manual acceptance completed.** The owner approved the saved daily review and initiated a completed manual run. Verification of the first recurring scheduled execution remains pending. See [automation evidence](EVIDENCE_PACK.md#m91-scheduled-engineering-health-review-2026-12-17).
-- **M9.2 — Architecture visualization: pending.**
+- **M9.2 — Architecture visualization: completed, owner accepted.** Three editable SVGs document the system, ingestion and analysis, and grounded explanations. The owner rendered the initial diagrams in a browser. External screenshot review identified routing and flow issues addressed in M9.2.1. The owner confirmed final visual acceptance of the revised diagrams. Delivery is recorded in the feature-branch commit history.
 - **M9.3 — Targeted acceptance: pending.** Complete broader model quality evaluation, dedicated PostgreSQL integration validation, mobile and screen-reader acceptance, and earlier Search browser checks.
 - **M9.4 — Production readiness: pending.** Address access and abuse controls, process-local quota limitations, and verify provider retention settings.
