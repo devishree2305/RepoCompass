@@ -187,5 +187,11 @@ The owner confirmed successful live retests of both PostgreSQL questions on Dece
 
 - **M9.1 — Scheduled engineering health automation: configuration and manual acceptance completed.** The owner approved the saved daily review and initiated a completed manual run. Verification of the first recurring scheduled execution remains pending. See [automation evidence](EVIDENCE_PACK.md#m91-scheduled-engineering-health-review-2026-12-17).
 - **M9.2 — Architecture visualization: completed, owner accepted.** Three editable SVGs document the system, ingestion and analysis, and grounded explanations. The owner rendered the initial diagrams in a browser. External screenshot review identified routing and flow issues addressed in M9.2.1. The owner confirmed final visual acceptance of the revised diagrams. Delivery is recorded in the feature-branch commit history.
-- **M9.3 — Targeted acceptance: pending.** Complete broader model quality evaluation, dedicated PostgreSQL integration validation, mobile and screen-reader acceptance, and earlier Search browser checks.
+- **M9.3 — Targeted acceptance: accepted for delivery with documented limitations.** The seeded PostgreSQL suite, browser checklist and live quality matrix are in [M9.3 owner-assisted acceptance](M9_3_ACCEPTANCE.md).
+  - **Deterministic explanation and frontend coverage: passed.** The focused suites cover mocked retrieval, citation scope and preview regressions. The default suite passed 718 tests across 66 files. Lint, typecheck, isolated production build and Git whitespace checks passed.
+  - **Dedicated PostgreSQL acceptance: passed, owner-executed.** On December 17 at 21:56 IST the full suite passed 26/26 across three files in 6.14 seconds.
+  - **Broader real-model evaluation: owner action required.** The matrix is prepared. Live calls and excerpt transfer require separate approval.
+  - **Search, Graph and Explain browser acceptance: owner-assisted checks passed.** The owner reported 12/12 browser checks and 7/7 citation checks passed. Screen-reader acceptance and detailed unreported focus and warning cases remain pending. Mobile, keyboard, browser console and screen-reader checks are listed separately in the checklist.
 - **M9.4 — Production readiness: pending.** Address access and abuse controls, process-local quota limitations, and verify provider retention settings.
+
+- **Live quality:** Four passes, one partial pass and one broad retrieval limitation across six owner questions. Broader evaluation remains open.

@@ -159,6 +159,8 @@ The user also reported a local production-server smoke run against `repocompass_
 
 The user also reports successful HTTP smoke tests for the file-tree and file-content endpoints against the retained `octocat/Hello-World` repository. The content endpoint returned the expected repository and successful snapshot metadata, commit SHA, README documentation metadata with a 13-byte size, and exact content `Hello World!\n`. Neither endpoint returned a content hash. These are user-performed checks; Codex did not connect to PostgreSQL or run the live integration suite.
 
+For M9.3 owner acceptance results, remaining accessibility checks and live evaluation details, see [M9.3 owner-assisted acceptance](docs/M9_3_ACCEPTANCE.md).
+
 ## Persistent Node.js runtime
 
 Build and start the production server with:

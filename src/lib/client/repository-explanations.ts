@@ -1,4 +1,5 @@
-import type { ExplanationRequest, ExplanationResult } from "../explanations/contracts";
+import type { Citation, ExplanationRequest, ExplanationResult } from "../explanations/contracts";
+import type { ExplorerApiResult, FileContent, PinnedFile } from "./file-explorer";
 
 export type ExplainScope = { repositoryId: string; snapshotId: string | null; analysisRunId: string | null };
 export type ExplainError = { code: string; message: string };
@@ -31,12 +32,43 @@ export function isExplanationResult(value: unknown, request: ExplainRequest): va
     if (!item || typeof item.id !== "string" || !/^e_[a-f0-9]{32}$/.test(item.id) || ids.has(item.id) ||
         typeof item.fileId !== "string" || typeof item.path !== "string" || typeof item.excerpt !== "string" ||
         !["path", "source", "symbol", "dependency"].includes(item.kind) ||
-        (item.analysisRunId !== null && item.analysisRunId !== request.analysisRunId) || !item.range ||
+        !citationMatchesRun(item, request.analysisRunId) || !item.range ||
         !count(item.range.startOffset) || !count(item.range.endOffset) || item.range.endOffset <= item.range.startOffset ||
         !count(item.range.startLine) || !count(item.range.endLine) || item.range.startLine < 1 || item.range.endLine < item.range.startLine) return false;
     ids.add(item.id);
   }
   return v.sections.every(s => s && typeof s.text === "string" && Array.isArray(s.evidenceIds) && s.evidenceIds.length > 0 && s.evidenceIds.every(id => ids.has(id)));
+}
+
+function citationMatchesRun(item: Citation, analysisRunId: string | null): boolean {
+  if (item.kind === "path" || item.kind === "source") return item.analysisRunId === null;
+  return analysisRunId !== null && item.analysisRunId === analysisRunId;
+}
+
+export async function readExplanationCitation(
+  scope: Pick<ExplanationRequest, "repositoryId" | "snapshotId">,
+  citation: Citation,
+  readFile: (pin: PinnedFile, signal: AbortSignal) => Promise<ExplorerApiResult<FileContent>>,
+  signal: AbortSignal,
+): Promise<ExplorerApiResult<FileContent>> {
+  const aborted = { ok: false, code: "aborted", message: "Request cancelled." } as const;
+  if (signal.aborted) return aborted;
+  try {
+    const { repositoryId, snapshotId } = scope;
+    const { fileId, path, range: { startOffset, endOffset }, excerpt } = citation;
+    const result = await readFile({ repositoryId, snapshotId, fileId, path }, signal);
+    if (signal.aborted) return aborted;
+    if (!result.ok) return result;
+    const file = result.value;
+    if (file.repositoryId !== repositoryId || file.snapshot.id !== snapshotId ||
+        file.file.fileId !== fileId || file.file.path !== path || endOffset > file.file.content.length ||
+        file.file.content.slice(startOffset, endOffset) !== excerpt) {
+      return { ok: false, code: "invalid_response", message: "The source location could not be verified." };
+    }
+    return result;
+  } catch {
+    return signal.aborted ? aborted : { ok: false, code: "network_error", message: "Source could not be loaded." };
+  }
 }
 
 export async function askRepository(request: ExplainRequest, signal: AbortSignal, fetcher: typeof fetch = fetch) {

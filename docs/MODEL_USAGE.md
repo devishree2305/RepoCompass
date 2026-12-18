@@ -202,6 +202,18 @@ The owner also selected GPT-6.2 Sol / Medium for the December 17 M9.2.1 refineme
 
 For M9.2 delivery the owner selected GPT-6 Luna / Light, appropriate for bounded documentation reconciliation and Git delivery. Runtime attribution was not independently verified. Historical counts remain unchanged.
 
+### M9.3 targeted acceptance — December 17
+
+The owner selected GPT-6.2 Sol / High because the work crosses database, snapshot, and run isolation, asynchronous browser state, and provider and citation contracts. Codex delegated the PostgreSQL, frontend, and explanation investigations to separate agents and requested a fourth, read-only independent review. Agent calls provided no model or reasoning overrides. Exact runtime and per-agent attribution were not independently verified. Historical runtime counts remain unchanged.
+
+### M9.3.2 browser acceptance — December 17
+
+The owner selected GPT-6.1 Terra / Medium for the bounded browser acceptance task. This selection is owner-reported; runtime metadata was not independently verified. Historical counts remain unchanged.
+
+### M9.3.4 delivery — December 18
+
+The owner selected GPT-6 Luna / Light for bounded documentation reconciliation and Git delivery. Earlier M9.3 investigation used owner-selected GPT-6.2 Sol / High and browser acceptance used GPT-6.1 Terra / Medium. Runtime and per-agent attribution remain unverified. Historical counts remain unchanged.
+
 ### Owner-supplied runtime extraction — December 14–16
 
 The owner ran a PowerShell metadata-only extraction across local Codex session creation dates, filtering `turn_context` strictly later than 2026-12-14T16:34:41Z. External ChatGPT-assisted analysis counted the supplied output. The first record was 2026-12-14T16:47:43.529Z and the last was 2026-12-16T15:42:48.834Z. All dates and timestamps below are UTC.

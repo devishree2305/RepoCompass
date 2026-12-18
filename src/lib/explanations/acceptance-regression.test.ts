@@ -52,7 +52,9 @@ function request(question: string, focusFileId?: string) {
   });
 }
 
-function mockIndex(implementationFirst: boolean, catalog = files) {
+type IndexedReference = { fileId: string; path: string; startOffset: number; endOffset: number };
+
+function mockIndex(implementationFirst: boolean, catalog = files, indexedReferences: IndexedReference[] = []) {
   const readFile = vi.fn(async (_scope: Scope, fileId: string): Promise<RepositoryFileContentResult> => {
     const item = catalog.find(file => file.fileId === fileId);
     if (!item) return { kind: "not_found" };
@@ -77,12 +79,15 @@ function mockIndex(implementationFirst: boolean, catalog = files) {
       }),
     });
   });
+  const references = vi.fn(async (_scope: Scope, fileId: string) => ({
+    ranges: indexedReferences.filter(reference => reference.fileId === fileId), truncated: false,
+  }));
   const retrieve = (input: ExplanationRequest, signal: AbortSignal) => retrieveEvidence(input, signal, {
     scope: async () => ({ scope, coverage: { indexedFiles: 147, storedTextFiles: 147,
       analysis: { status: "partial", analyzedFiles: 129, eligibleFiles: 133 } } }),
-    search, file: readFile, references: async () => ({ ranges: [], truncated: false }),
+    search, file: readFile, references,
   }, 768);
-  return { readFile, retrieve, search };
+  return { readFile, retrieve, search, references };
 }
 
 function poolEvidence(context: string) {
@@ -187,6 +192,74 @@ describe("M8.4 representative pool explanation", () => {
     expect(result).toMatchObject({ status: "insufficient_evidence", reason: "no_usable_evidence" });
     expect(generate).not.toHaveBeenCalled();
     expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: "no_relevant_evidence" }));
+  });
+});
+
+describe("M9.3 representative repository-understanding questions", () => {
+  const startId = id(21);
+  const startPath = "src/start.ts";
+  const dependencyId = id(22);
+  const importLine = 'import { openStore } from "./store";';
+  const startSource = [importLine, ...Array.from({ length: 12 }, () => ""), "startService();"].join("\n");
+  const entry = { fileId: startId, path: startPath, text: startSource, rank: 0 };
+  const dependency = { fileId: dependencyId, path: "src/store.ts", text: "export function openStore() {}", rank: 0 };
+  const reference = { fileId: startId, path: startPath, startOffset: 0, endOffset: importLine.length };
+
+  function evidenceFrom(input: ProviderInput) {
+    return (JSON.parse(input.context) as { evidence: { id: string; kind: string; text: string }[] }).evidence;
+  }
+
+  it("returns a pinned entry-point citation from source evidence in a representative startup question", async () => {
+    const { retrieve } = mockIndex(true, [entry, dependency]);
+    const generate = vi.fn(async (input: ProviderInput) => {
+      const start = evidenceFrom(input).find(item => item.text.includes("startService();"));
+      expect(start).toBeDefined();
+      return JSON.stringify({ status: "answered", sections: [{
+        text: "The indexed entry module calls startService.", evidenceIds: [start!.id],
+      }] });
+    });
+    const handle = createExplanationHandler({ provider: { kind: "live", generate }, retrieve });
+    const response = await handle(request('Which entry point calls "startService"?'), scope.repositoryId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "answered", scope, citations: [{ fileId: startId, path: startPath, kind: "source" }],
+    });
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("cites the import range for a dependency question using references from the pinned run", async () => {
+    const { retrieve, references } = mockIndex(true, [entry, dependency], [reference]);
+    const generate = vi.fn(async (input: ProviderInput) => {
+      const imported = evidenceFrom(input).find(item => item.kind === "dependency" && item.text.includes(importLine));
+      expect(imported).toBeDefined();
+      return JSON.stringify({ status: "answered", sections: [{
+        text: "The entry module imports openStore from ./store.", evidenceIds: [imported!.id],
+      }] });
+    });
+    const handle = createExplanationHandler({ provider: { kind: "live", generate }, retrieve });
+    const response = await handle(request('Which module does "startService" import?'), scope.repositoryId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "answered", scope, citations: [{ fileId: startId, path: startPath,
+        analysisRunId: scope.analysisRunId, kind: "dependency", excerpt: expect.stringContaining(importLine) }],
+    });
+    expect(references).toHaveBeenCalledExactlyOnceWith(scope, startId, expect.any(Number), expect.any(AbortSignal));
+  });
+
+  it("preserves a mock abstention for an ambiguous question with two competing source passages", async () => {
+    const anotherEntry = { fileId: id(23), path: "src/preview.ts", text: "preview.startService();", rank: 0 };
+    const { retrieve } = mockIndex(true, [entry, anotherEntry]);
+    const generate = vi.fn(async (input: ProviderInput) => {
+      const evidence = evidenceFrom(input);
+      expect(evidence.some(item => /(?:^|\n)startService\(\);/.test(item.text))).toBe(true);
+      expect(evidence.some(item => item.text.includes("preview.startService();"))).toBe(true);
+      return createFakeProvider("insufficient").generate(input);
+    });
+    const handle = createExplanationHandler({ provider: { kind: "live", generate }, retrieve });
+    const response = await handle(request('Which "startService" call is the real entry point?'), scope.repositoryId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "insufficient_evidence", reason: "evidence_too_narrow", scope });
+    expect(generate).toHaveBeenCalledTimes(1);
   });
 });
 
