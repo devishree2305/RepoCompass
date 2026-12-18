@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { EventEmitter } from "node:events";
 import type { Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { GitHubApiError, type GitHubTreeEntry } from "../github/client";
@@ -13,6 +14,8 @@ const commitSha = "a".repeat(40);
 const treeSha = "b".repeat(40);
 const blobSha = "c".repeat(40);
 const repository = parseRepositoryUrl("https://github.com/example/project");
+const metadata = { githubRepoId: 123, owner: repository.owner, name: repository.repository,
+  canonicalFullName: repository.canonicalFullName, defaultBranch: "main", description: null };
 
 function job(overrides: Partial<ClaimedIndexingJob> = {}): ClaimedIndexingJob {
   return {
@@ -60,7 +63,7 @@ function fixture(options: {
   let held = options.lockHeld ?? (() => true);
   let tick: (() => void) | undefined;
   let claimFailed = false;
-  const client = {
+  const client = Object.assign(new EventEmitter(), {
     query: vi.fn(async (sql: string) => {
       events.push(sql.trim().split(/\s+/).slice(0, 3).join(" "));
       if (sql.includes("pg_try_advisory_lock")) return { rows: [{ locked: options.lockAcquired ?? true }], rowCount: 1 };
@@ -68,7 +71,7 @@ function fixture(options: {
       return { rows: [{ unlocked: true }], rowCount: 1 };
     }),
     release: vi.fn(),
-  };
+  });
   const pool = { connect: vi.fn().mockResolvedValue(client), query: vi.fn() } as unknown as Pick<Pool, "connect" | "query">;
   const jobs = [...(options.jobs ?? [job()])];
   const analysisJobs = [...(options.analysisJobs ?? [])];
@@ -92,6 +95,7 @@ function fixture(options: {
   const content = Buffer.from("okay", "utf8");
   const bytesBySha = options.bytesBySha ?? new Map([[blobSha, content]]);
   const github = {
+    getRepository: vi.fn(async () => metadata),
     resolveCommit: vi.fn(async (_repo, _branch, ref) => ({ sha: String(ref), treeSha })),
     getRecursiveTree: vi.fn(async () => ({ sha: treeSha, entries: options.entries ?? [entry("src/index.ts")] })),
     getBlob: vi.fn(async (_repo, sha: string, opts: { signal?: AbortSignal }) => {
@@ -125,7 +129,7 @@ function fixture(options: {
     persistBatch,
     complete,
     fail,
-    loadRepository: vi.fn(async () => repository),
+    loadRepository: vi.fn(async () => ({ repository, githubRepoId: String(metadata.githubRepoId) })),
     interval(callback) {
       tick = callback;
       return setInterval(() => undefined, 60_000);
@@ -161,13 +165,16 @@ describe("createIndexingWorker", () => {
 
   it("acquires its dedicated advisory-lock session before recovery and processing", async () => {
     const mock = fixture();
+    expect(mock.worker.isReady()).toBe(false);
     const result = await mock.worker.start();
     expect(result.kind).toBe("started");
     expect(mock.client.query.mock.calls[0][0]).toContain("pg_try_advisory_lock");
     expect(mock.recover).toHaveBeenCalledOnce();
     await waitFor(() => mock.claim.mock.calls.length > 0);
+    expect(mock.worker.isReady()).toBe(true);
     expect(mock.recover.mock.invocationCallOrder[0]).toBeLessThan(mock.claim.mock.invocationCallOrder[0]);
     if (result.kind === "started") await result.stop();
+    expect(mock.worker.isReady()).toBe(false);
   });
 
   it("alternates between ready indexing and analysis work without starving either queue", async () => {
@@ -218,6 +225,7 @@ describe("createIndexingWorker", () => {
     expect(mock.recover).not.toHaveBeenCalled();
     expect(mock.claim).not.toHaveBeenCalled();
     expect(mock.client.release).toHaveBeenCalledOnce();
+    expect(mock.worker.isReady()).toBe(false);
   });
 
   it("deduplicates concurrent initialization and releases the lock on graceful stop", async () => {
@@ -236,6 +244,12 @@ describe("createIndexingWorker", () => {
     const started = await mock.worker.start();
     await waitFor(() => mock.complete.mock.calls.length === 1);
     expect(mock.github.resolveCommit).toHaveBeenCalledWith(repository, null, commitSha);
+    expect(mock.github.getRepository).toHaveBeenCalledTimes(2);
+    expect(mock.github.getRepository).toHaveBeenNthCalledWith(1, repository);
+    expect(mock.github.getRepository).toHaveBeenNthCalledWith(2, repository);
+    expect(mock.github.getRepository.mock.invocationCallOrder[0]).toBeLessThan(mock.github.resolveCommit.mock.invocationCallOrder[0]);
+    expect(mock.github.getRepository.mock.invocationCallOrder[1]).toBeGreaterThan(mock.persistBatch.mock.invocationCallOrder[0]);
+    expect(mock.github.getRepository.mock.invocationCallOrder[1]).toBeLessThan(mock.complete.mock.invocationCallOrder[0]);
     expect(mock.github.getRecursiveTree).toHaveBeenCalledWith(repository, { sha: commitSha, treeSha });
     expect(mock.claim).toHaveBeenCalledWith(mock.client);
     expect(mock.setFileTotal).toHaveBeenCalledWith(jobId, 1, mock.client);
@@ -247,6 +261,49 @@ describe("createIndexingWorker", () => {
     expect(mock.events.indexOf("queue-empty")).toBeGreaterThan(-1);
     expect(mock.fail).not.toHaveBeenCalled();
     if (started.kind === "started") await started.stop();
+  });
+
+  it("rejects a repository that has become private since submission before fetching any source", async () => {
+    const mock = fixture();
+    mock.github.getRepository.mockRejectedValueOnce(new GitHubApiError("repository_not_found", { statusCode: 404 }));
+    try {
+      await mock.worker.start();
+      await waitFor(() => mock.fail.mock.calls.length === 1);
+      expect(mock.fail).toHaveBeenCalledWith(jobId, "github_unavailable", mock.client);
+      expect(mock.github.resolveCommit).not.toHaveBeenCalled();
+      expect(mock.github.getRecursiveTree).not.toHaveBeenCalled();
+      expect(mock.github.getBlob).not.toHaveBeenCalled();
+      expect(mock.persistBatch).not.toHaveBeenCalled();
+      expect(mock.complete).not.toHaveBeenCalled();
+    } finally { await mock.worker.stop(); }
+  });
+
+  it("does not publish a snapshot when the public visibility recheck rejects the repository", async () => {
+    const mock = fixture();
+    mock.github.getRepository.mockResolvedValueOnce(metadata)
+      .mockRejectedValueOnce(new GitHubApiError("repository_not_found", { statusCode: 404 }));
+    try {
+      await mock.worker.start();
+      await waitFor(() => mock.fail.mock.calls.length === 1);
+      expect(mock.github.getRepository).toHaveBeenCalledTimes(2);
+      expect(mock.persistBatch).toHaveBeenCalledOnce();
+      expect(mock.complete).not.toHaveBeenCalled();
+      expect(mock.fail).toHaveBeenCalledWith(jobId, "github_unavailable", mock.client);
+    } finally { await mock.worker.stop(); }
+  });
+
+  it.each(["replacement", "rename"] as const)("refuses a %s of the stored GitHub identity before publication", async (change) => {
+    const mock = fixture();
+    const changed = change === "replacement" ? { ...metadata, githubRepoId: 456 } : {
+      ...metadata, name: "renamed", canonicalFullName: "example/renamed",
+    };
+    mock.github.getRepository.mockResolvedValueOnce(metadata).mockResolvedValueOnce(changed);
+    try {
+      await mock.worker.start();
+      await waitFor(() => mock.fail.mock.calls.length === 1);
+      expect(mock.complete).not.toHaveBeenCalled();
+      expect(mock.fail).toHaveBeenCalledWith(jobId, "github_unavailable", mock.client);
+    } finally { await mock.worker.stop(); }
   });
 
   it("counts binary or secret-screened files as processed without persisting their contents", async () => {
@@ -301,14 +358,38 @@ describe("createIndexingWorker", () => {
     } });
     const started = await mock.worker.start();
     await fetchStarted;
+    expect(mock.worker.isReady()).toBe(true);
     mock.setLockHeld(false);
     mock.tick?.();
     await waitFor(() => mock.client.release.mock.calls.length === 1);
+    expect(mock.worker.isReady()).toBe(false);
     expect(mock.fail).not.toHaveBeenCalled();
     expect(mock.persistBatch).not.toHaveBeenCalled();
     expect(mock.complete).not.toHaveBeenCalled();
     if (started.kind === "started") await started.stop();
     expect(mock.client.release).toHaveBeenCalledWith(true);
+  });
+
+  it("aborts active fetches on a dedicated PostgreSQL socket error before the next heartbeat", async () => {
+    let notifyStarted!: () => void;
+    const fetchStarted = new Promise<void>((resolve) => { notifyStarted = resolve; });
+    const mock = fixture({ getBlob: (signal) => new Promise<Buffer>((_resolve, reject) => {
+      notifyStarted();
+      signal.addEventListener("abort", () => reject(new GitHubApiError("timeout")), { once: true });
+    }) });
+    try {
+      await mock.worker.start();
+      await fetchStarted;
+      expect(mock.worker.isReady()).toBe(true);
+      expect(() => mock.client.emit("error", new Error("private socket diagnostic"))).not.toThrow();
+      expect(mock.worker.isReady()).toBe(false);
+      await waitFor(() => mock.client.release.mock.calls.length === 1);
+      expect(mock.client.release).toHaveBeenCalledWith(true);
+      expect(mock.fail).not.toHaveBeenCalled();
+      expect(mock.complete).not.toHaveBeenCalled();
+    } finally {
+      await mock.worker.stop();
+    }
   });
 
   it("enforces the overall job deadline and records a sanitized timeout code", async () => {
@@ -343,6 +424,7 @@ describe("createIndexingWorker", () => {
     const stopPromise = started.stop().then(() => { stopped = true; });
     await Promise.resolve();
     expect(stopped).toBe(false);
+    expect(mock.worker.isReady()).toBe(false);
     finishBlob?.(Buffer.from("okay"));
     await stopPromise;
 
@@ -355,8 +437,64 @@ describe("createIndexingWorker", () => {
     const mock = fixture();
     mock.recover.mockResolvedValue({ kind: "database_failure" });
     await expect(mock.worker.start()).resolves.toEqual({ kind: "database_failure" });
+    expect(mock.worker.isReady()).toBe(false);
     expect(mock.claim).not.toHaveBeenCalled();
     expect(mock.client.query.mock.calls.some(([sql]) => String(sql).includes("pg_advisory_unlock"))).toBe(true);
+  });
+
+  it.each(["reconciliation", "empty claim"] as const)("does not claim more work when shutdown interrupts %s", async (stage) => {
+    let notifyStarted!: () => void;
+    let finishPending!: () => void;
+    const operationStarted = new Promise<void>((resolve) => { notifyStarted = resolve; });
+    const pending = new Promise<void>((resolve) => { finishPending = resolve; });
+    const mock = fixture({ jobs: [] });
+    if (stage === "reconciliation") {
+      mock.reconcileAnalysis.mockImplementationOnce(async () => {
+        notifyStarted();
+        await pending;
+        return { kind: "reconciled", examined: 0, scheduled: 0 };
+      });
+    } else {
+      mock.claim.mockImplementationOnce(async () => {
+        notifyStarted();
+        await pending;
+        return { kind: "empty" };
+      });
+    }
+    await mock.worker.start();
+    await operationStarted;
+    const stopped = mock.worker.stop();
+    finishPending();
+    await stopped;
+
+    expect(mock.claim).toHaveBeenCalledTimes(stage === "reconciliation" ? 0 : 1);
+    expect(mock.claimAnalysis).not.toHaveBeenCalled();
+  });
+
+  it("reports stale lock ownership without running another worker SQL query", async () => {
+    let notifyStarted!: () => void;
+    let finishBlob!: (bytes: Buffer) => void;
+    const fetchStarted = new Promise<void>((resolve) => { notifyStarted = resolve; });
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
+    const mock = fixture({ getBlob: () => new Promise<Buffer>((resolve) => {
+      finishBlob = resolve;
+      notifyStarted();
+    }) });
+    try {
+      await mock.worker.start();
+      await fetchStarted;
+      const queries = mock.client.query.mock.calls.length;
+      expect(mock.worker.isReady()).toBe(true);
+      clock.mockReturnValue(181_001);
+      expect(mock.worker.isReady()).toBe(false);
+      expect(mock.client.query).toHaveBeenCalledTimes(queries);
+      mock.tick?.();
+      await waitFor(() => mock.worker.isReady());
+    } finally {
+      finishBlob?.(Buffer.from("okay"));
+      await mock.worker.stop();
+      clock.mockRestore();
+    }
   });
 
   it("retries a transient claim error and shutdown prevents another queued claim", async () => {

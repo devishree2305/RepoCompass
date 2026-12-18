@@ -1,5 +1,6 @@
 import { parsePagination } from "../../../lib/api/pagination";
 import { readApiError, readApiJson } from "../../../lib/api/read-api";
+import { authorizeOwnerMutation } from "../../../lib/api/mutation-access";
 import { handleRepositorySubmission } from "../../../lib/repositories/submission";
 import { listRepositoriesPage } from "../../../lib/repositories/queries";
 
@@ -7,6 +8,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
+  const rejected = authorizeOwnerMutation(request);
+  if (rejected) return rejected;
   return handleRepositorySubmission(request);
 }
 

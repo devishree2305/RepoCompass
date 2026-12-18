@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listRepositoriesPage } from "../../../lib/repositories/queries";
-import { GET } from "./route";
+import { handleRepositorySubmission } from "../../../lib/repositories/submission";
+import { GET, POST } from "./route";
 
 vi.mock("../../../lib/repositories/queries", () => ({ listRepositoriesPage: vi.fn() }));
+vi.mock("../../../lib/repositories/submission", () => ({ handleRepositorySubmission: vi.fn() }));
 
 describe("GET /api/repositories", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -35,5 +37,48 @@ describe("GET /api/repositories", () => {
     expect(response.status).toBe(503);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(body).not.toContain("private SQL diagnostic");
+  });
+});
+
+describe("POST /api/repositories", () => {
+  const token = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)).toString("base64url");
+  const makeRequest = (authorized = false) => new Request("http://internal:3000/api/repositories", {
+    method: "POST", body: "{}", headers: {
+      Origin: "https://demo.example.test", Host: "demo.example.test", "Content-Type": "application/json",
+      ...(authorized ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("REPOCOMPASS_OWNER_TOKEN", token);
+    vi.stubEnv("REPOCOMPASS_PUBLIC_ORIGIN", "https://demo.example.test");
+    vi.stubEnv("REPOCOMPASS_ALLOW_LOCAL_MUTATIONS", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("rejects an unauthenticated caller before parsing the body or entering submission", async () => {
+    const request = makeRequest();
+    const response = await POST(request);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ error: { code: "owner_authorization_required" } });
+    expect(request.bodyUsed).toBe(false);
+    expect(handleRepositorySubmission).not.toHaveBeenCalled();
+  });
+
+  it("passes an authenticated same-origin request to the existing submission handler", async () => {
+    vi.mocked(handleRepositorySubmission).mockResolvedValue(new Response(null, { status: 202 }));
+    const request = makeRequest(true);
+    expect((await POST(request)).status).toBe(202);
+    expect(handleRepositorySubmission).toHaveBeenCalledWith(request);
+  });
+
+  it("fails closed when access configuration is unavailable but keeps GET public", async () => {
+    vi.stubEnv("REPOCOMPASS_OWNER_TOKEN", "");
+    expect((await POST(makeRequest(true))).status).toBe(503);
+    expect(handleRepositorySubmission).not.toHaveBeenCalled();
+    vi.mocked(listRepositoriesPage).mockResolvedValue({ items: [], nextCursor: null });
+    expect((await GET(new Request("https://demo.example.test/api/repositories"))).status).toBe(200);
   });
 });

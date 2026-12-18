@@ -20,16 +20,28 @@ export type AcquireIndexingWorkerLockResult =
 /** Acquire a process-wide session advisory lock on a dedicated checked-out client. */
 export async function acquireIndexingWorkerLock(
   pool: Pick<Pool, "connect">,
+  onConnectionLost: () => void = () => undefined,
 ): Promise<AcquireIndexingWorkerLockResult> {
   let client: PoolClient | undefined;
+  let connectionLost = false;
+  function handleConnectionError() {
+    if (connectionLost) return;
+    connectionLost = true;
+    onConnectionLost();
+  }
   try {
     client = await pool.connect();
+    // pg-pool removes its idle error listener for a checked-out client. This
+    // dedicated connection stays checked out while the worker fetches files.
+    client.on("error", handleConnectionError);
     const result = await client.query<{ locked: boolean }>(
       "SELECT pg_try_advisory_lock($1::integer, $2::integer) AS locked",
       [INDEXING_WORKER_LOCK_KEY.namespace, INDEXING_WORKER_LOCK_KEY.id],
     );
+    if (connectionLost) throw new Error("Worker connection lost.");
     if (result.rows[0]?.locked !== true) {
       client.release();
+      client.off("error", handleConnectionError);
       return { kind: "already_running" };
     }
 
@@ -38,6 +50,7 @@ export async function acquireIndexingWorkerLock(
     const session: AcquiredWorkerLockSession = {
       client: lockClient,
       assertHeld: async () => {
+        if (connectionLost || released) return false;
         const ownership = await lockClient.query<{ held: boolean }>(
           `
             SELECT EXISTS (
@@ -52,7 +65,7 @@ export async function acquireIndexingWorkerLock(
           `,
           [INDEXING_WORKER_LOCK_KEY.namespace, INDEXING_WORKER_LOCK_KEY.id],
         );
-        return ownership.rows[0]?.held === true;
+        return !connectionLost && !released && ownership.rows[0]?.held === true;
       },
     };
 
@@ -64,13 +77,14 @@ export async function acquireIndexingWorkerLock(
         async release(discard = false) {
           if (released) return;
           released = true;
+          discard ||= connectionLost;
           if (!discard) {
             try {
               const unlocked = await lockClient.query<{ unlocked: boolean }>(
                 "SELECT pg_advisory_unlock($1::integer, $2::integer) AS unlocked",
                 [INDEXING_WORKER_LOCK_KEY.namespace, INDEXING_WORKER_LOCK_KEY.id],
               );
-              if (unlocked.rows[0]?.unlocked !== true) discard = true;
+              if (connectionLost || unlocked.rows[0]?.unlocked !== true) discard = true;
             } catch {
               discard = true;
             }
@@ -78,6 +92,7 @@ export async function acquireIndexingWorkerLock(
           try {
             if (discard) lockClient.release(true);
             else lockClient.release();
+            lockClient.off("error", handleConnectionError);
           } catch {
             // Cleanup errors are intentionally not surfaced.
           }
@@ -87,6 +102,7 @@ export async function acquireIndexingWorkerLock(
   } catch {
     try {
       client?.release(true);
+      client?.off("error", handleConnectionError);
     } catch {
       // A failed lock session is discarded without exposing driver errors.
     }

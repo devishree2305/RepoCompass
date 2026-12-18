@@ -85,6 +85,10 @@ export async function askRepository(request: ExplainRequest, signal: AbortSignal
       if (code === "quota_exceeded" || code === "capacity_exceeded") return failure(String(code), "Explanation capacity is exhausted or busy. Try again later.");
       if (code === "consent_required") return failure(code, "Consent to send the question and selected excerpts to Groq is required.");
       if (code === "provider_unavailable") return failure(code, "Explanation generation is unavailable.");
+      if (code === "owner_authorization_required") return failure(code, "An authorized owner session is required to request explanations.");
+      if (code === "mutation_access_unavailable") return failure(code, "Explanation access is unavailable. Contact the owner.");
+      if (code === "owner_access_rate_limited") return failure(code, "Access attempts are temporarily limited. Try again later.");
+      if (code === "cross_origin") return failure(code, "The request could not be verified. Refresh the page and try again.");
       if (code === "deadline_exceeded") return failure(code, "The request timed out. You can try again.");
       return failure(typeof code === "string" ? code : "request_failed", "The explanation could not be completed.");
     }

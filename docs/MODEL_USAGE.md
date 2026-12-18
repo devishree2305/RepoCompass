@@ -214,6 +214,14 @@ The owner selected GPT-6.1 Terra / Medium for the bounded browser acceptance tas
 
 The owner selected GPT-6 Luna / Light for bounded documentation reconciliation and Git delivery. Earlier M9.3 investigation used owner-selected GPT-6.2 Sol / High and browser acceptance used GPT-6.1 Terra / Medium. Runtime and per-agent attribution remain unverified. Historical counts remain unchanged.
 
+### M9.4 production security and deployment readiness — December 18
+
+The owner selected GPT-6.3 Astra / High for security boundaries, shared database budgets, transactional races, worker session failure and persistent-host compatibility. The coordinating agent implemented durable admission and integrated three parallel workstreams for access, indexing and operations. A fourth agent independently applied the repository-local review skill and rechecked fixes. See [review evidence](EVIDENCE_PACK.md#stage-5--review) and the [deployment runbook](DEPLOYMENT.md). The selection is owner-reported. Exact task and per-agent runtime attribution remain unverified. Historical aggregate counts are unchanged.
+
+The owner reported a Codex usage-limit interruption and retained GPT-6.3 Astra / High after the reset. The resumed task verified the existing implementation and completed agent reports against the successful build before finishing documentation and reporting. No new delegation or full validation run was needed. The interruption does not establish token totals, costs or actual runtime model identity.
+
+M9.4.6 final reconciliation and branch delivery used owner-selected GPT-6.2 Sol / Medium for bounded documentation updates, CI migration compatibility inspection, diff review and Git delivery. The active model identifier is GPT-6.2 Sol. Reasoning effort and exact historical per-agent runtime attribution remain unverified. The task carries forward 807 default tests, incorporates 33 owner-executed PostgreSQL tests and records the owner operational acceptance. Historical aggregates remain unchanged.
+
 ### Owner-supplied runtime extraction — December 14–16
 
 The owner ran a PowerShell metadata-only extraction across local Codex session creation dates, filtering `turn_context` strictly later than 2026-12-14T16:34:41Z. External ChatGPT-assisted analysis counted the supplied output. The first record was 2026-12-14T16:47:43.529Z and the last was 2026-12-16T15:42:48.834Z. All dates and timestamps below are UTC.

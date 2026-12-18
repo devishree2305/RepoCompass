@@ -58,6 +58,16 @@ describe("explanation client", () => {
     if (!response.ok) expect(response.error.code).toBe("quota_exceeded");
     expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)).groqConsent).toBe(true);
   });
+  it.each([
+    [401, "owner_authorization_required", "An authorized owner session is required to request explanations."],
+    [503, "mutation_access_unavailable", "Explanation access is unavailable. Contact the owner."],
+    [429, "owner_access_rate_limited", "Access attempts are temporarily limited. Try again later."],
+    [403, "cross_origin", "The request could not be verified. Refresh the page and try again."],
+  ] as const)("maps access status %i / %s without forwarding credentials", async (status, code, message) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: { code, message: "private diagnostic" } }, { status }));
+    expect(await askRepository(request, new AbortController().signal, fetcher)).toEqual({ ok: false, error: { code, message } });
+    expect(fetcher.mock.calls[0]?.[1]?.headers).toEqual({ "Content-Type": "application/json" });
+  });
 });
 
 describe("pinned explanation citation preview", () => {

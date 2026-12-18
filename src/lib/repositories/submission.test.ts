@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { reserveSubmission } from "../db/admission";
+import * as githubClient from "../github/client";
 import {
   GitHubApiError,
   type GitHubCommit,
@@ -7,6 +9,7 @@ import {
 } from "../github/client";
 import { parseRepositoryUrl } from "../github/repository-url";
 import type { ActiveIndexingJob } from "../indexing/queries";
+import * as indexingQueries from "../indexing/queries";
 import type { CreateRepositoryIndexingJobResult } from "../indexing/persistence";
 import {
   createSubmissionRateLimiter,
@@ -14,6 +17,13 @@ import {
   MAX_SUBMISSION_BODY_BYTES,
   type RepositorySubmissionDependencies,
 } from "./submission";
+
+vi.mock("../db/admission", () => ({ reserveSubmission: vi.fn() }));
+vi.mock("../github/client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../github/client")>(),
+  createGitHubClient: vi.fn(),
+}));
+vi.mock("../indexing/queries", () => ({ findActiveIndexingJobByGitHubId: vi.fn() }));
 
 const repositoryUrl = "https://github.com/example/project";
 const parsedRepository = parseRepositoryUrl(repositoryUrl);
@@ -56,6 +66,7 @@ const activeJob: ActiveIndexingJob = {
 function fixture(overrides: Partial<RepositorySubmissionDependencies> = {}) {
   const dependencies: RepositorySubmissionDependencies = {
     consumeRateLimit: vi.fn(() => ({ allowed: true, retryAfterSeconds: 0 })),
+    reserveSubmissionBudget: vi.fn(async () => "allowed" as const),
     getRepository: vi.fn(async () => metadata),
     findActiveJob: vi.fn(async () => null),
     resolveCommit: vi.fn(async () => commit),
@@ -89,7 +100,8 @@ async function payload(response: Response): Promise<Record<string, unknown>> {
 describe("POST /api/repositories", () => {
   it("creates a queued job and returns 202, Location, and safe initial progress", async () => {
     const dependencies = fixture();
-    const response = await handleRepositorySubmission(request({ repositoryUrl }), dependencies);
+    const incoming = request({ repositoryUrl });
+    const response = await handleRepositorySubmission(incoming, dependencies);
     const data = await payload(response);
 
     expect(response.status).toBe(202);
@@ -113,20 +125,25 @@ describe("POST /api/repositories", () => {
         statusUrl: "/api/indexing-jobs/" + created.job.id,
       },
     });
-    expect(dependencies.resolveCommit).toHaveBeenCalledWith(parsedRepository, "main", null);
+    expect(dependencies.resolveCommit).toHaveBeenCalledWith(parsedRepository, "main", null, incoming.signal);
     expect(dependencies.createJob).toHaveBeenCalledWith({
       repository: metadata,
       requestedRef: null,
       commitSha: commit.sha,
     });
     expect(dependencies.getRepository).toHaveBeenCalledOnce();
+    expect(dependencies.getRepository).toHaveBeenCalledWith(parsedRepository, incoming.signal);
+    expect(dependencies.reserveSubmissionBudget).toHaveBeenCalledWith(incoming.signal);
+    expect(vi.mocked(dependencies.reserveSubmissionBudget).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(dependencies.getRepository).mock.invocationCallOrder[0]);
     expect(dependencies.findActiveJob).toHaveBeenCalledWith(metadata.githubRepoId);
   });
 
   it("keeps an explicitly requested ref separate from the repository URL", async () => {
     const dependencies = fixture();
-    await handleRepositorySubmission(request({ repositoryUrl: repositoryUrl + ".git", ref: "release/v2" }), dependencies);
-    expect(dependencies.resolveCommit).toHaveBeenCalledWith(parsedRepository, "main", "release/v2");
+    const incoming = request({ repositoryUrl: repositoryUrl + ".git", ref: "release/v2" });
+    await handleRepositorySubmission(incoming, dependencies);
+    expect(dependencies.resolveCommit).toHaveBeenCalledWith(parsedRepository, "main", "release/v2", incoming.signal);
     expect(dependencies.createJob).toHaveBeenCalledWith(expect.objectContaining({
       requestedRef: "release/v2",
       commitSha: commit.sha,
@@ -145,6 +162,7 @@ describe("POST /api/repositories", () => {
     const dependencies = fixture();
     const response = await handleRepositorySubmission(request(body, headers), dependencies);
     expect(response.status).toBe(status);
+    expect(dependencies.reserveSubmissionBudget).not.toHaveBeenCalled();
     expect(dependencies.getRepository).not.toHaveBeenCalled();
     expect(dependencies.findActiveJob).not.toHaveBeenCalled();
     expect(dependencies.createJob).not.toHaveBeenCalled();
@@ -393,6 +411,125 @@ describe("POST /api/repositories", () => {
     );
     expect(response.status).toBe(429);
     expect(response.headers.get("Retry-After")).toBe("10");
+    expect(dependencies.reserveSubmissionBudget).not.toHaveBeenCalled();
     expect(dependencies.getRepository).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["limited", 429, "rate_limited"],
+    ["unavailable", 503, "service_unavailable"],
+  ] as const)("stops before GitHub when durable admission is %s", async (decision, status, code) => {
+    const dependencies = fixture({ reserveSubmissionBudget: vi.fn(async () => decision) });
+    const response = await handleRepositorySubmission(request({ repositoryUrl }), dependencies);
+    expect(response.status).toBe(status);
+    expect(await payload(response)).toMatchObject({ error: { code } });
+    expect(dependencies.getRepository).not.toHaveBeenCalled();
+    expect(dependencies.findActiveJob).not.toHaveBeenCalled();
+    expect(dependencies.createJob).not.toHaveBeenCalled();
+  });
+
+  it("uses durable admission by default in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.mocked(reserveSubmission).mockResolvedValueOnce("limited");
+    try {
+      const response = await handleRepositorySubmission(request({ repositoryUrl }));
+      expect(response.status).toBe(429);
+      expect(reserveSubmission).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.mocked(reserveSubmission).mockClear();
+    }
+  });
+
+  it("forwards the incoming cancellation signal to the reserved budget and both default GitHub clients", async () => {
+    const controller = new AbortController();
+    const incoming = new Request(request({ repositoryUrl }), { signal: controller.signal });
+    vi.stubEnv("NODE_ENV", "production");
+    vi.mocked(reserveSubmission).mockResolvedValueOnce("allowed");
+    const getRepository = vi.fn(async () => metadata);
+    const resolveCommit = vi.fn(async () => {
+      controller.abort();
+      return commit;
+    });
+    const createClient = vi.mocked(githubClient.createGitHubClient).mockReturnValue({
+      getRepository, resolveCommit,
+    } as unknown as ReturnType<typeof githubClient.createGitHubClient>);
+    const findActive = vi.mocked(indexingQueries.findActiveIndexingJobByGitHubId).mockResolvedValue(null);
+    try {
+      const response = await handleRepositorySubmission(incoming);
+      expect(response.status).toBe(503);
+      expect(reserveSubmission).toHaveBeenCalledWith(incoming.signal);
+      expect(createClient.mock.calls).toEqual([[{ signal: incoming.signal }], [{ signal: incoming.signal }]]);
+      expect(findActive).toHaveBeenCalledExactlyOnceWith(metadata.githubRepoId);
+      expect(incoming.signal.aborted).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.mocked(reserveSubmission).mockClear();
+      createClient.mockReset();
+      findActive.mockReset();
+    }
+  });
+
+  it("skips the local and durable budget on an already-aborted request", async () => {
+    const controller = new AbortController();
+    const incoming = new Request(request({ repositoryUrl }), { signal: controller.signal });
+    controller.abort();
+    const dependencies = fixture();
+    const response = await handleRepositorySubmission(incoming, dependencies);
+    expect(response.status).toBe(503);
+    expect(dependencies.consumeRateLimit).not.toHaveBeenCalled();
+    expect(dependencies.reserveSubmissionBudget).not.toHaveBeenCalled();
+    expect(dependencies.getRepository).not.toHaveBeenCalled();
+  });
+
+  it.each(["budget", "metadata", "active-job", "commit"] as const)(
+    "stops after cancellation during %s before starting the next stage",
+    async (stage) => {
+      const controller = new AbortController();
+      const incoming = new Request(request({ repositoryUrl }), { signal: controller.signal });
+      const dependencies = fixture({
+        reserveSubmissionBudget: vi.fn(async () => {
+          if (stage === "budget") controller.abort();
+          return "allowed" as const;
+        }),
+        getRepository: vi.fn(async () => {
+          if (stage === "metadata") controller.abort();
+          return metadata;
+        }),
+        findActiveJob: vi.fn(async () => {
+          if (stage === "active-job") controller.abort();
+          return null;
+        }),
+        resolveCommit: vi.fn(async () => {
+          if (stage === "commit") controller.abort();
+          return commit;
+        }),
+      });
+      const response = await handleRepositorySubmission(incoming, dependencies);
+      expect(response.status).toBe(503);
+      expect(dependencies.createJob).not.toHaveBeenCalled();
+      if (stage === "budget") expect(dependencies.getRepository).not.toHaveBeenCalled();
+      if (stage === "budget" || stage === "metadata") expect(dependencies.findActiveJob).not.toHaveBeenCalled();
+      if (stage !== "commit") expect(dependencies.resolveCommit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("sanitizes durable admission failures before any upstream work", async () => {
+    const dependencies = fixture({ reserveSubmissionBudget: vi.fn(async () => { throw new Error("private diagnostic"); }) });
+    const response = await handleRepositorySubmission(request({ repositoryUrl }), dependencies);
+    expect(response.status).toBe(503);
+    expect(JSON.stringify(await payload(response))).not.toContain("private diagnostic");
+    expect(dependencies.getRepository).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["already_indexed", 409, "already_indexed"],
+    ["capacity_reached", 429, "indexing_capacity_reached"],
+    ["storage_full", 409, "indexing_storage_full"],
+  ] as const)("maps %s without returning raw database state", async (kind, status, code) => {
+    const dependencies = fixture({ createJob: vi.fn(async () => ({ kind })) });
+    const response = await handleRepositorySubmission(request({ repositoryUrl }), dependencies);
+    expect(response.status).toBe(status);
+    expect(await payload(response)).toMatchObject({ error: { code } });
   });
 });

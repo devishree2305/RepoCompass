@@ -42,9 +42,15 @@ export const WORKER_LIMITS = Object.freeze({
 const COMMIT_SHA_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 
 export interface WorkerGitHubClient {
+  getRepository: ReturnType<typeof createGitHubClient>["getRepository"];
   resolveCommit: ReturnType<typeof createGitHubClient>["resolveCommit"];
   getRecursiveTree: ReturnType<typeof createGitHubClient>["getRecursiveTree"];
   getBlob: ReturnType<typeof createGitHubClient>["getBlob"];
+}
+
+interface IndexingRepository {
+  repository: ParsedRepositoryUrl;
+  githubRepoId: string;
 }
 
 export interface WorkerDependencies {
@@ -64,7 +70,7 @@ export interface WorkerDependencies {
   ): ReturnType<typeof persistIndexingFileBatch>;
   complete(jobId: string, client: PoolClient): ReturnType<typeof completeIndexingJob>;
   fail(jobId: string, code: IndexingFailureCode, client: PoolClient): ReturnType<typeof failIndexingJob>;
-  loadRepository(repositoryId: string, client: PoolClient): Promise<ParsedRepositoryUrl | null>;
+  loadRepository(repositoryId: string, client: PoolClient): Promise<IndexingRepository | null>;
   sleep?(ms: number): Promise<void>;
   interval?(callback: () => void, ms: number): ReturnType<typeof setInterval>;
   clearInterval?(handle: ReturnType<typeof setInterval>): void;
@@ -109,6 +115,7 @@ export function createIndexingWorker(
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let stopRequested = false;
   let lockLost = false;
+  let lastLockCheckAt: number | undefined;
   let activeJobAbort: AbortController | undefined;
   let activeAnalysisAbort: AbortController | undefined;
   let sleepAbort: AbortController | undefined;
@@ -122,7 +129,7 @@ export function createIndexingWorker(
 
   async function initialize(): Promise<WorkerStartResult> {
     try {
-      const lockResult = await acquireIndexingWorkerLock(dependencies.pool);
+      const lockResult = await acquireIndexingWorkerLock(dependencies.pool, markLockLost);
       if (lockResult.kind === "already_running") return { kind: "already_running" };
       if (lockResult.kind !== "acquired") return { kind: "database_failure" };
       workerLock = lockResult.lock;
@@ -159,16 +166,22 @@ export function createIndexingWorker(
       .catch(() => false)
       .then((held) => {
         if (!held) {
-          lockLost = true;
-          stopRequested = true;
-          activeJobAbort?.abort();
-          activeAnalysisAbort?.abort();
-          sleepAbort?.abort();
+          markLockLost();
+        } else {
+          lastLockCheckAt = performance.now();
         }
         return held;
       })
       .finally(() => { lockCheckPromise = undefined; });
     return lockCheckPromise;
+  }
+
+  function markLockLost(): void {
+    lockLost = true;
+    stopRequested = true;
+    activeJobAbort?.abort();
+    activeAnalysisAbort?.abort();
+    sleepAbort?.abort();
   }
 
   async function runLoop(): Promise<void> {
@@ -178,6 +191,7 @@ export function createIndexingWorker(
     try {
       while (!stopRequested && !lockLost) {
         if (!(await monitorLock())) break;
+        if (stopRequested || lockLost) break;
         if (reconciliationDue || loopsSinceReconcile >= WORKER_LIMITS.analysisReconcileEveryLoops) {
           if (!lockSession) break;
           let reconciled: ReconcileAnalysisResult;
@@ -190,11 +204,12 @@ export function createIndexingWorker(
           // if analysis tables are temporarily unavailable.
           if (reconciled.kind !== "reconciled") await wait(pollIntervalMs);
         }
-        if (!workerClient || !lockSession) break;
+        if (stopRequested || lockLost || !workerClient || !lockSession) break;
         let work: { queue: "indexing"; job: ClaimedIndexingJob } | { queue: "analysis"; job: ClaimedAnalysisRun } | undefined;
         let failedClaims = 0;
         const queues = [preferredQueue, preferredQueue === "indexing" ? "analysis" : "indexing"] as const;
         for (const queue of queues) {
+          if (stopRequested || lockLost) break;
           let result: Awaited<ReturnType<WorkerDependencies["claim"]>> | ClaimAnalysisRunResult;
           try {
             result = queue === "indexing"
@@ -256,10 +271,13 @@ export function createIndexingWorker(
       if (!job.commitSha || !COMMIT_SHA_PATTERN.test(job.commitSha)) {
         throw new WorkerRunError("invalid_repository_tree");
       }
-      const repository = await dependencies.loadRepository(job.repositoryId, operationClient);
+      const stored = await dependencies.loadRepository(job.repositoryId, operationClient);
       assertWithinDeadline();
-      if (!repository) throw new WorkerRunError("invalid_repository_tree");
+      if (!stored) throw new WorkerRunError("invalid_repository_tree");
+      const { repository } = stored;
       const github = dependencies.createGitHubClient(controller.signal);
+      await verifyPublicRepository(github, stored);
+      assertWithinDeadline();
       const commit = await github.resolveCommit(repository, null, job.commitSha);
       assertWithinDeadline();
       if (commit.sha.toLowerCase() !== job.commitSha.toLowerCase()) {
@@ -316,6 +334,11 @@ export function createIndexingWorker(
         if (persisted.kind !== "updated") throw new WorkerRunError("file_persistence_failed");
       }
 
+      assertWithinDeadline();
+      if (!(await monitorLock())) throw new WorkerRunError("worker_interrupted");
+      // A public repository can become private or change identity after
+      // submission or while blobs are fetched. Recheck before publication.
+      await verifyPublicRepository(github, stored);
       assertWithinDeadline();
       if (!(await monitorLock())) throw new WorkerRunError("worker_interrupted");
       const completed = await dependencies.complete(job.id, operationClient);
@@ -412,12 +435,30 @@ export function createIndexingWorker(
     }
   }
 
-  return { start, stop };
+  // The readiness probe must never enqueue another SQL operation on the
+  // worker's dedicated connection. Report only recent observed lock ownership.
+  function isReady(): boolean {
+    return !stopRequested && !lockLost && lockSession !== undefined &&
+      lastLockCheckAt !== undefined && performance.now() - lastLockCheckAt <= Math.max(10_000, lockCheckIntervalMs * 3);
+  }
+
+  return { start, stop, isReady };
 }
 
 class WorkerRunError extends Error {
   constructor(readonly code: IndexingFailureCode) {
     super(code);
+  }
+}
+
+async function verifyPublicRepository(github: WorkerGitHubClient, stored: IndexingRepository): Promise<void> {
+  // getRepository rejects private repositories with the same error as missing
+  // repositories. The numeric GitHub ID binds this URL to the stored entity.
+  const metadata = await github.getRepository(stored.repository);
+  const canonicalName = stored.repository.canonicalFullName;
+  if (String(metadata.githubRepoId) !== stored.githubRepoId ||
+      metadata.canonicalFullName !== canonicalName || `${metadata.owner}/${metadata.name}`.toLowerCase() !== canonicalName) {
+    throw new WorkerRunError("github_unavailable");
   }
 }
 
@@ -478,43 +519,56 @@ function createDefaultDependencies(): WorkerDependencies {
     complete: (jobId, client) => completeIndexingJob(jobId, { client }),
     fail: (jobId, code, client) => failIndexingJob(jobId, code, { client }),
     async loadRepository(repositoryId, client) {
-      const result = await client.query<{ owner: string; name: string }>(
-        "SELECT owner, name FROM repositories WHERE id = $1",
+      const result = await client.query<{ owner: string; name: string; githubRepoId: string }>(
+        'SELECT owner, name, github_repo_id::text AS "githubRepoId" FROM repositories WHERE id = $1',
         [repositoryId],
       );
       const row = result.rows[0];
       if (!row) return null;
-      return parseRepositoryUrl(`https://github.com/${row.owner}/${row.name}`);
+      return {
+        repository: parseRepositoryUrl(`https://github.com/${row.owner}/${row.name}`),
+        githubRepoId: row.githubRepoId,
+      };
     },
   };
 }
 
-let processWorker: ReturnType<typeof createIndexingWorker> | undefined;
-let processWorkerStart: Promise<WorkerStartResult> | undefined;
+// Instrumentation and Route Handlers can be compiled into separate Next.js
+// modules. Share the actual worker reference within the Node.js process.
+const workerState = globalThis as typeof globalThis & {
+  __repoCompassIndexingWorker?: ReturnType<typeof createIndexingWorker>;
+  __repoCompassIndexingWorkerStart?: Promise<WorkerStartResult>;
+};
 
 /** Process-wide idempotent entry point used by the Next.js instrumentation hook. */
 export function startIndexingWorker(): Promise<WorkerStartResult> {
   try {
-    if (!processWorker) processWorker = createIndexingWorker();
-    processWorkerStart ??= processWorker.start().then((result) => {
+    if (!workerState.__repoCompassIndexingWorker) workerState.__repoCompassIndexingWorker = createIndexingWorker();
+    workerState.__repoCompassIndexingWorkerStart ??= workerState.__repoCompassIndexingWorker.start().then((result) => {
       if (result.kind !== "started") {
-        processWorker = undefined;
-        processWorkerStart = undefined;
+        workerState.__repoCompassIndexingWorker = undefined;
+        workerState.__repoCompassIndexingWorkerStart = undefined;
       }
       return result;
     });
-    return processWorkerStart;
+    return workerState.__repoCompassIndexingWorkerStart;
   } catch {
-    processWorker = undefined;
-    processWorkerStart = undefined;
+    workerState.__repoCompassIndexingWorker = undefined;
+    workerState.__repoCompassIndexingWorkerStart = undefined;
     return Promise.resolve({ kind: "database_failure" });
   }
 }
 
+export function isIndexingWorkerReady(): boolean {
+  return workerState.__repoCompassIndexingWorker?.isReady() ?? false;
+}
+
 export async function stopIndexingWorker(): Promise<void> {
-  const worker = processWorker;
+  const worker = workerState.__repoCompassIndexingWorker;
   if (!worker) return;
   await worker.stop();
-  processWorker = undefined;
-  processWorkerStart = undefined;
+  if (workerState.__repoCompassIndexingWorker === worker) {
+    workerState.__repoCompassIndexingWorker = undefined;
+    workerState.__repoCompassIndexingWorkerStart = undefined;
+  }
 }

@@ -161,6 +161,7 @@ export function createGitHubClient(options: GitHubClientOptions = {}) {
           method: "GET",
           headers,
           redirect: "manual",
+          cache: "no-store",
           signal: requestSignal,
         });
       } catch (error) {

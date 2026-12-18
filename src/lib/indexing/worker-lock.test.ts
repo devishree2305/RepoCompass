@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import type { Pool, PoolClient } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { acquireIndexingWorkerLock, INDEXING_WORKER_LOCK_KEY } from "./worker-lock";
@@ -11,10 +12,10 @@ function fixture(options: { locked?: boolean; held?: boolean; unlock?: boolean; 
       if (sql.includes("pg_advisory_unlock")) return { rows: [{ unlocked: options.unlock ?? true }] };
       return { rows: [] };
     });
-  const client = {
+  const client = Object.assign(new EventEmitter(), {
     query,
     release: vi.fn(),
-  } as unknown as PoolClient;
+  }) as unknown as PoolClient;
   const pool = { connect: vi.fn().mockResolvedValue(client) } as unknown as Pick<Pool, "connect">;
   return { client, pool, query };
 }
@@ -35,6 +36,7 @@ describe("acquireIndexingWorkerLock", () => {
     await result.lock.release();
     expect(mock.query.mock.calls[2][0]).toContain("pg_advisory_unlock");
     expect(mock.client.release).toHaveBeenCalledOnce();
+    expect(mock.client.listenerCount("error")).toBe(0);
   });
 
   it("releases the session when another process already owns the lock", async () => {
@@ -73,5 +75,20 @@ describe("acquireIndexingWorkerLock", () => {
     await result.lock.release();
     expect(mock.query.mock.calls.filter(([sql]) => String(sql).includes("pg_advisory_unlock"))).toHaveLength(1);
     expect(mock.client.release).toHaveBeenCalledOnce();
+  });
+
+  it("handles a dedicated connection error and discards without attempting to unlock", async () => {
+    const mock = fixture();
+    const onConnectionLost = vi.fn();
+    const result = await acquireIndexingWorkerLock(mock.pool, onConnectionLost);
+    if (result.kind !== "acquired") throw new Error("Expected the lock to be acquired.");
+
+    expect(() => mock.client.emit("error", new Error("private socket diagnostic"))).not.toThrow();
+    expect(onConnectionLost).toHaveBeenCalledOnce();
+    await expect(result.lock.session.assertHeld()).resolves.toBe(false);
+    expect(mock.query).toHaveBeenCalledOnce();
+    await result.lock.release();
+    expect(mock.client.release).toHaveBeenCalledWith(true);
+    expect(mock.client.listenerCount("error")).toBe(0);
   });
 });

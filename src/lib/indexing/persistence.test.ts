@@ -1,8 +1,10 @@
+import { EventEmitter } from "node:events";
 import type { Pool, PoolClient } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { upsertRepository } from "../repositories/persistence";
 import {
   createRepositoryIndexingJob,
+  PRODUCTION_INDEXING_LIMITS,
   type CreateRepositoryIndexingJobInput,
 } from "./persistence";
 
@@ -26,19 +28,40 @@ function createMockPool(options: {
   failRepositoryUpsert?: Error;
   failJobInsert?: Error;
   failRollback?: Error;
+  failAdmissionLock?: Error;
+  loseConnectionAt?: string;
+  admission?: { alreadyActive: boolean; alreadyIndexed: boolean; retainedJobs: number; activeJobs: number };
   repositoryId?: string;
 } = {}) {
   const calls: { text: string; values: unknown[] | undefined }[] = [];
-  const client = {
+  const events = new EventEmitter();
+  const client = Object.assign(events, {
     query: vi.fn(async (text: string, values?: unknown[]) => {
       calls.push({ text, values });
       const normalized = text.trim().replace(/\s+/g, " ");
 
-      if (normalized === "BEGIN" || normalized === "COMMIT" || normalized === "ROLLBACK") {
+      if (options.loseConnectionAt && normalized.startsWith(options.loseConnectionAt)) {
+        events.emit("error", new Error("private socket diagnostic"));
+      }
+
+      if (normalized.startsWith("BEGIN") || normalized === "COMMIT" || normalized === "ROLLBACK") {
         if (normalized === "ROLLBACK" && options.failRollback) {
           throw options.failRollback;
         }
         return { rows: [] };
+      }
+
+      if (normalized.startsWith("SELECT set_config")) return { rows: [] };
+      if (normalized.startsWith("SELECT pg_advisory_xact_lock")) {
+        if (options.failAdmissionLock) throw options.failAdmissionLock;
+        return { rows: [] };
+      }
+      if (normalized.startsWith("SELECT EXISTS")) {
+        return { rows: [options.admission ?? {
+          alreadyActive: false, alreadyIndexed: false,
+          retainedJobs: PRODUCTION_INDEXING_LIMITS.retainedJobs - 1,
+          activeJobs: PRODUCTION_INDEXING_LIMITS.activeJobs - 1,
+        }] };
       }
 
       if (normalized.startsWith("INSERT INTO repositories")) {
@@ -78,7 +101,7 @@ function createMockPool(options: {
       throw new Error(`Unexpected SQL statement: ${normalized}`);
     }),
     release: vi.fn(),
-  };
+  });
   const pool = { connect: vi.fn().mockResolvedValue(client) };
 
   return {
@@ -89,6 +112,69 @@ function createMockPool(options: {
 }
 
 describe("createRepositoryIndexingJob", () => {
+  it("serializes production admissions before reading caps or writing a new repository", async () => {
+    const mock = createMockPool();
+    const result = await createRepositoryIndexingJob(input, { pool: mock.pool, enforceProductionAdmission: true });
+    expect(result.kind).toBe("created");
+    const statements = mock.calls.map(({ text }) => text.trim());
+    expect(statements[0]).toBe("BEGIN ISOLATION LEVEL READ COMMITTED");
+    expect(statements[1]).toContain("set_config('lock_timeout'");
+    expect(statements[2]).toContain("pg_advisory_xact_lock");
+    expect(statements[3]).toContain("j.status = 'succeeded'");
+    expect(statements[3]).toContain("FROM indexing_jobs LIMIT");
+    expect(mock.calls[3].values).toEqual([
+      String(input.repository.githubRepoId), input.commitSha,
+      PRODUCTION_INDEXING_LIMITS.retainedJobs, PRODUCTION_INDEXING_LIMITS.activeJobs,
+    ]);
+    expect(statements[4]).toContain("INSERT INTO repositories");
+    expect(statements[5]).toContain("INSERT INTO indexing_jobs");
+    expect(statements[6]).toBe("COMMIT");
+  });
+
+  it.each([
+    [{ alreadyActive: true }, "already_active"],
+    [{ alreadyIndexed: true }, "already_indexed"],
+    [{ retainedJobs: PRODUCTION_INDEXING_LIMITS.retainedJobs }, "storage_full"],
+    [{ activeJobs: PRODUCTION_INDEXING_LIMITS.activeJobs }, "capacity_reached"],
+  ] as const)("rolls back without inserting anything for production admission %j", async (override, kind) => {
+    const mock = createMockPool({ admission: {
+      alreadyActive: false, alreadyIndexed: false, retainedJobs: 2, activeJobs: 1, ...override,
+    } });
+    const result = await createRepositoryIndexingJob(input, { pool: mock.pool, enforceProductionAdmission: true });
+    expect(result).toEqual({ kind });
+    expect(mock.calls.map(({ text }) => text.trim()).at(-1)).toBe("ROLLBACK");
+    expect(mock.calls.some(({ text }) => text.trim().startsWith("INSERT"))).toBe(false);
+  });
+
+  it("fails closed when production admission cannot acquire its advisory lock", async () => {
+    const mock = createMockPool({ failAdmissionLock: new Error("private query diagnostic") });
+    const result = await createRepositoryIndexingJob(input, { pool: mock.pool, enforceProductionAdmission: true });
+    expect(result).toEqual({ kind: "database_failure" });
+    expect(mock.calls.map(({ text }) => text.trim()).at(-1)).toBe("ROLLBACK");
+    expect(mock.calls.some(({ text }) => text.trim().startsWith("INSERT"))).toBe(false);
+  });
+
+  it.each([
+    ["SELECT pg_advisory_xact_lock", true],
+    ["INSERT INTO repositories", false],
+    ["INSERT INTO indexing_jobs", false],
+    ["COMMIT", false],
+  ] as const)("absorbs a socket loss during %s and discards the client", async (loseConnectionAt, enforceProductionAdmission) => {
+    const mock = createMockPool({ loseConnectionAt });
+    let listenersAtRelease: number | undefined;
+    mock.client.release.mockImplementation(() => {
+      listenersAtRelease = mock.client.listenerCount("error");
+    });
+    const result = await createRepositoryIndexingJob(input, { pool: mock.pool, enforceProductionAdmission });
+    expect(result).toEqual({ kind: "database_failure" });
+    const statements = mock.calls.map(({ text }) => text.trim());
+    expect(statements.at(-1)).toMatch(new RegExp("^" + loseConnectionAt));
+    expect(statements).not.toContain("ROLLBACK");
+    expect(mock.client.release).toHaveBeenCalledExactlyOnceWith(true);
+    expect(listenersAtRelease).toBe(1);
+    expect(mock.client.listenerCount("error")).toBe(0);
+  });
+
   it("inserts a repository and a queued job in one transaction", async () => {
     const mock = createMockPool();
 
@@ -117,6 +203,7 @@ describe("createRepositoryIndexingJob", () => {
       "COMMIT",
     ]);
     expect(mock.client.release).toHaveBeenCalledOnce();
+    expect(mock.client.listenerCount("error")).toBe(0);
     expect(mock.pool.connect).toHaveBeenCalledOnce();
     expect(
       mock.calls.some(({ text }) => /(?:UPDATE|DELETE)\s+(?:indexing_jobs|repository_files)/i.test(text)),

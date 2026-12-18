@@ -23,6 +23,11 @@ export function getPool(): Pool {
     idleTimeoutMillis: 10_000,
   });
 
+  // pg-pool removes its idle listener during checkout. A socket failure can
+  // both reject a query and emit an error. Keep the event out of the process
+  // exception logger even for short-lived read clients. Query failures still
+  // propagate and the worker separately observes loss of its lock session.
+  pool.on("connect", client => client.on("error", () => {}));
   // Handle idle-client errors without logging connection details or raw errors.
   pool.on("error", () => {
     console.error("Unexpected idle PostgreSQL pool error.");

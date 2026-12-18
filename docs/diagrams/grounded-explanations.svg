@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="598" viewBox="0 0 960 598" role="img" aria-labelledby="title desc">
   <title id="title">Evidence-grounded explanations</title>
-  <desc id="desc">Consent and screening precede bounded retrieval and context selection. A server adapter reserves quota before calling external Groq. The server validates citations against selected evidence.</desc>
+  <desc id="desc">Owner authorization, live consent and screening precede bounded retrieval and context selection. A server adapter commits PostgreSQL quota before calling external Groq. The server validates citations against selected evidence.</desc>
   <defs><marker id="arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#36566d"/></marker></defs>
   <rect width="960" height="598" fill="#f8fafc"/>
   <g font-family="Arial, sans-serif" fill="#12304a">
     <text x="28" y="40" font-size="27" font-weight="700">Evidence-grounded explanations</text>
     <rect x="28" y="62" width="430" height="102" rx="8" fill="#e5f1f4" stroke="#4d7180"/>
     <text x="42" y="88" font-size="19" font-weight="700">1. Submit question and optional file focus</text>
-    <text x="42" y="112" font-size="16">Validate request and IDs. For live Groq,</text>
+    <text x="42" y="112" font-size="16">Authorize and validate. For live Groq,</text>
     <text x="42" y="133" font-size="16">require consent and screen the question.</text>
     <path d="M458 113 H502" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
     <rect x="502" y="62" width="430" height="102" rx="8" fill="#e5f1f4" stroke="#4d7180"/>
@@ -28,7 +28,7 @@
     <rect x="28" y="314" width="430" height="102" rx="8" fill="#e5f1f4" stroke="#4d7180"/>
     <text x="42" y="340" font-size="19" font-weight="700">5. Server-side Groq adapter</text>
     <text x="42" y="364" font-size="16">Optional live path. Check payload budget</text>
-    <text x="42" y="385" font-size="16">and reserve process-local quota.</text>
+    <text x="42" y="385" font-size="16">and commit PostgreSQL quota.</text>
     <path d="M458 365 H502" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
     <rect x="502" y="314" width="430" height="102" rx="8" fill="#fff3dc" stroke="#4d7180"/>
     <text x="516" y="340" font-size="19" font-weight="700">6. External Groq service</text>
@@ -44,7 +44,7 @@
     <text x="42" y="466" font-size="19" font-weight="700">8. Return answer or abstention</text>
     <text x="42" y="490" font-size="16">Open citations in the pinned source preview</text>
     <text x="42" y="511" font-size="16">when a validated answer is available.</text>
-    <text x="28" y="558" font-size="15">Request, scope or quota errors stop before dispatch. Quotas reset on restart and are per process.</text>
-    <text x="28" y="580" font-size="15">Valid citation locations do not guarantee semantic correctness. Production access controls are pending.</text>
+    <text x="28" y="558" font-size="15">Request, scope or quota errors stop before dispatch. Shared reservations survive restarts.</text>
+    <text x="28" y="580" font-size="15">Valid citation locations do not guarantee semantic correctness. Screening can miss sensitive data.</text>
   </g>
 </svg>

@@ -1,4 +1,11 @@
 export function isSameOriginRequest(request: Request): boolean {
+  // An explicitly configured origin describes the public TLS endpoint. Direct
+  // Host and Origin must match even when the internal Node connection uses HTTP.
+  const configured = process.env.REPOCOMPASS_PUBLIC_ORIGIN;
+  if (configured) {
+    const origin = parsePublicOrigin(configured);
+    return origin !== null && isConfiguredOriginRequest(request, origin);
+  }
   if (request.headers.get("sec-fetch-site")?.toLowerCase() === "cross-site") return false;
   const origin = request.headers.get("origin");
   if (origin === null) return true;
@@ -30,6 +37,40 @@ export function isSameOriginRequest(request: Request): boolean {
     }
 
     return parsedOrigin.origin === requestUrl.origin;
+  } catch {
+    return false;
+  }
+}
+
+export function parsePublicOrigin(value: string | undefined): URL | null {
+  if (!value) return null;
+  try {
+    const origin = new URL(value);
+    return origin.protocol === "https:" && origin.origin === value ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isConfiguredOriginRequest(request: Request, origin: URL): boolean {
+  return request.headers.get("sec-fetch-site")?.toLowerCase() !== "cross-site" &&
+    request.headers.get("origin") === origin.origin &&
+    request.headers.get("host")?.toLowerCase() === origin.host;
+}
+
+export function isLoopbackMutationRequest(request: Request): boolean {
+  if (request.headers.get("sec-fetch-site")?.toLowerCase() === "cross-site") return false;
+  try {
+    const url = new URL(request.url);
+    if (!["http:", "https:"].includes(url.protocol) || !isLoopbackHostname(url.hostname)) return false;
+    const host = request.headers.get("host");
+    // Next.js rewrites loopback IP authorities to localhost in its URL. A
+    // direct loopback Host at the same port preserves the original authority.
+    const direct = host === null ? url : new URL(`${url.protocol}//${host}`);
+    if (!isLoopbackHostname(direct.hostname) || direct.port !== url.port ||
+        direct.username || direct.password || (host !== null && (direct.pathname !== "/" || direct.search || direct.hash))) return false;
+    if (url.hostname !== "localhost" && direct.hostname !== url.hostname) return false;
+    return request.headers.get("origin") === direct.origin;
   } catch {
     return false;
   }

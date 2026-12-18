@@ -117,8 +117,8 @@ The application scaffold, PostgreSQL connectivity, and initial migration are pre
 1. Install dependencies with `npm install`.
 2. For database-backed local use, copy `.env.example` to the ignored `.env.local` and set `DATABASE_URL` to the local PostgreSQL connection. Keep credentials out of committed files.
 3. Start PostgreSQL and create the development database/user if they do not already exist.
-4. Apply the initial schema once, using the protected `psql` connection approach and command documented in `db/migrations/README.md`. The migration is not run automatically by the application.
-5. Start the development server with `npm run dev`. The homepage is at `http://localhost:3000`; liveness and database connectivity checks are `/api/health` and `/api/health/database`.
+4. Apply outstanding approved migrations through 0003 once, using the protected `psql` connection approach and command documented in `db/migrations/README.md`. The migration is not run automatically by the application.
+5. For local submission and Explain only, opt in with `REPOCOMPASS_ALLOW_LOCAL_MUTATIONS=true` and omit both production owner settings. Start with `npx next dev --hostname 127.0.0.1`. Check `/api/health`, `/api/health/database` and `/api/health/worker`.
 
 Available package scripts in `package.json` are `npm run dev`, `npm run build`, `npm start`, `npm run lint`, `npm test`, `npm run test:watch`, `npm run test:integration`, and `npm run typecheck`. The default `npm test` suite is database-free. Run the opt-in PostgreSQL suite only against a separately provisioned and migrated `repocompass_test` database as described in `db/migrations/README.md`.
 
@@ -181,7 +181,7 @@ The next acceptance check is owner-assisted on the same pinned snapshot and publ
 
 ### M8 final feature-branch delivery
 
-The owner confirmed successful live retests of both PostgreSQL questions on December 16, including citation navigation and highlighting for the focused pool answer. The owner reported four total Groq calls, covering two earlier abstentions and two successful retests. The accepted offline validation and remediation chronology remain in the Evidence Pack. Feature-branch delivery leaves broader model quality evaluation, dedicated PostgreSQL integration validation, detailed mobile and screen-reader acceptance, production access and abuse controls, process-local quota limitations, unverified Zero Data Retention, runtime model and per-agent metadata verification, and outstanding M7 browser and computer-use limitations open.
+The owner confirmed successful live retests of both PostgreSQL questions on December 16, including citation navigation and highlighting for the focused pool answer. The owner reported four total Groq calls, covering two earlier abstentions and two successful retests. The accepted offline validation and remediation chronology remain in the Evidence Pack. At M8 delivery the following remained open: broader model quality evaluation, dedicated PostgreSQL integration validation, detailed mobile and screen-reader acceptance, production access and abuse controls, process-local quota limitations, unverified Zero Data Retention, runtime model and per-agent metadata verification, and outstanding M7 browser and computer-use limitations. See subsequent M9 results below.
 
 ## M9 release readiness
 
@@ -192,6 +192,13 @@ The owner confirmed successful live retests of both PostgreSQL questions on Dece
   - **Dedicated PostgreSQL acceptance: passed, owner-executed.** On December 17 at 21:56 IST the full suite passed 26/26 across three files in 6.14 seconds.
   - **Broader real-model evaluation: owner action required.** The matrix is prepared. Live calls and excerpt transfer require separate approval.
   - **Search, Graph and Explain browser acceptance: owner-assisted checks passed.** The owner reported 12/12 browser checks and 7/7 citation checks passed. Screen-reader acceptance and detailed unreported focus and warning cases remain pending. Mobile, keyboard, browser console and screen-reader checks are listed separately in the checklist.
-- **M9.4 — Production readiness: pending.** Address access and abuse controls, process-local quota limitations, and verify provider retention settings.
+- **Live quality at M9.3** — Four passes, one partial pass and one broad retrieval limitation across six owner questions. Broader evaluation remains open.
+- **M9.4 — Production security implemented and local operational acceptance completed. Hosted acceptance pending.**
+  - **Implemented** — Public bounded reads, owner-only production POSTs, explicit loopback development opt-in, PostgreSQL admission for submissions and live generation, serialized indexing caps, public identity rechecks, health probes, security headers and worker shutdown and socket-loss handling.
+  - **Passed offline** — 807 default tests in 70 files, lint, typecheck, isolated production build and tracked and new-file whitespace checks. Independent review corrections received focused follow-up. Recovery verified that all changed source, test and Next configuration files matched the successful build. See [validation evidence](EVIDENCE_PACK.md#stage-4--test).
+  - **Owner-executed PostgreSQL acceptance passed** — On December 18, PostgreSQL 19.0 migration 0003 and 33/33 integration tests passed across five files (8.46 seconds). Combined with the 807 default tests, this is 840 across 75 files. PostgreSQL 17 hosted CI remains pending. Development migration and backup archive listing were verified by the owner. Full restoration remains pending.
+  - **Owner action required** — Owner confirmed the free plan and Inference APIs Zero Data Retention. Local acceptance passed three health checks, four HTTP checks, eight browser checks, idle restart and all three revised diagram inspections. Live and fake provider generation were disabled for operational checks. Separate authorized live inference remains pending. Confirm public-only GitHub permissions, gateway authentication and limits, database TLS, disk headroom, parser memory, readiness, graceful shutdown and recovery using the [runbook](DEPLOYMENT.md).
 
-- **Live quality:** Four passes, one partial pass and one broad retrieval limitation across six owner questions. Broader evaluation remains open.
+## M10 deployment and release — pending
+
+Select a genuinely runnable free-tier persistent Node.js host and session-capable PostgreSQL. Verify migration, backup and recovery, production start and port binding, edge security and the hosted public/owner flows. Record the reachable deployment, CI results, known limitations and owner release approval before delivery. Retain the first recurring review verification and unresolved accessibility checks. Verify production bearer authorization and missing-configuration failure, restricted production database privileges, full backup restoration, hosted resource capacity, final demonstration, submission evidence audit and release packaging.

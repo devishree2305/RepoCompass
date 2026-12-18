@@ -1,4 +1,5 @@
 import { hasJsonContentType, isSameOriginRequest } from "../api/request-headers";
+import { reserveSubmission } from "../db/admission";
 import {
   createGitHubClient,
   GitHubApiError,
@@ -32,6 +33,9 @@ const SAFE_MESSAGES = {
   ref_not_found: "The requested GitHub ref was not found.",
   empty_repository: "The GitHub repository has no commit to index.",
   indexing_in_progress: "This repository already has an active indexing job.",
+  already_indexed: "This commit already has a successful indexed snapshot.",
+  indexing_capacity_reached: "Indexing capacity is temporarily full. Try again later.",
+  indexing_storage_full: "The indexing storage limit has been reached.",
   rate_limited: "Repository submissions are temporarily limited. Try again later.",
   github_rate_limited: "GitHub rate limited the indexing request. Try again later.",
   github_timeout: "GitHub did not respond in time.",
@@ -83,12 +87,14 @@ const processSubmissionRateLimit = createSubmissionRateLimiter();
 
 export interface RepositorySubmissionDependencies {
   consumeRateLimit(): SubmissionRateLimitDecision;
-  getRepository(repository: ParsedRepositoryUrl): Promise<GitHubRepositoryMetadata>;
+  reserveSubmissionBudget(signal: AbortSignal): Promise<"allowed" | "limited" | "unavailable">;
+  getRepository(repository: ParsedRepositoryUrl, signal: AbortSignal): Promise<GitHubRepositoryMetadata>;
   findActiveJob(githubRepoId: number): Promise<ActiveIndexingJob | null>;
   resolveCommit(
     repository: ParsedRepositoryUrl,
     defaultBranch: string | null,
     requestedRef: string | null,
+    signal: AbortSignal,
   ): Promise<GitHubCommit>;
   createJob(input: {
     repository: GitHubRepositoryMetadata;
@@ -99,10 +105,11 @@ export interface RepositorySubmissionDependencies {
 
 const defaultDependencies: RepositorySubmissionDependencies = {
   consumeRateLimit: processSubmissionRateLimit,
-  getRepository: (repository) => createGitHubClient().getRepository(repository),
+  reserveSubmissionBudget: async (signal) => process.env.NODE_ENV === "production" ? reserveSubmission(signal) : "allowed",
+  getRepository: (repository, signal) => createGitHubClient({ signal }).getRepository(repository),
   findActiveJob: (githubRepoId) => findActiveIndexingJobByGitHubId(githubRepoId),
-  resolveCommit: (repository, defaultBranch, requestedRef) =>
-    createGitHubClient().resolveCommit(repository, defaultBranch, requestedRef),
+  resolveCommit: (repository, defaultBranch, requestedRef, signal) =>
+    createGitHubClient({ signal }).resolveCommit(repository, defaultBranch, requestedRef),
   createJob: (input) => createRepositoryIndexingJob(input),
 };
 
@@ -115,6 +122,7 @@ export async function handleRepositorySubmission(
   request: Request,
   dependencies: RepositorySubmissionDependencies = defaultDependencies,
 ): Promise<Response> {
+  const signal = request.signal;
   if (!isSameOriginRequest(request)) {
     return errorResponse(403, "cross_origin");
   }
@@ -128,11 +136,13 @@ export async function handleRepositorySubmission(
     if (!/^\d+$/.test(contentLength)) return errorResponse(400, "invalid_request");
     if (Number(contentLength) > MAX_SUBMISSION_BODY_BYTES) return errorResponse(413, "payload_too_large");
   }
+  if (signal.aborted) return errorResponse(503, "service_unavailable");
 
   let bodyText: string;
   try {
     bodyText = await readBoundedUtf8Body(request);
   } catch (error) {
+    if (signal.aborted) return errorResponse(503, "service_unavailable");
     if (error instanceof RequestBodyError && error.code === "payload_too_large") {
       return errorResponse(413, "payload_too_large");
     }
@@ -155,6 +165,7 @@ export async function handleRepositorySubmission(
     return errorResponse(400, "invalid_request");
   }
 
+  if (signal.aborted) return errorResponse(503, "service_unavailable");
   const rateLimit = dependencies.consumeRateLimit();
   if (!rateLimit.allowed) {
     return errorResponse(429, "rate_limited", {
@@ -162,19 +173,36 @@ export async function handleRepositorySubmission(
     });
   }
 
+  // Reserve the production-wide submission budget before any GitHub request.
+  // Failed upstream lookups still consume the reserved budget.
+  if (signal.aborted) return errorResponse(503, "service_unavailable");
+  try {
+    const reservation = await dependencies.reserveSubmissionBudget(signal);
+    if (signal.aborted) return errorResponse(503, "service_unavailable");
+    if (reservation === "limited") {
+      return errorResponse(429, "rate_limited", { "Retry-After": "60" });
+    }
+    if (reservation !== "allowed") return errorResponse(503, "service_unavailable");
+  } catch {
+    return errorResponse(503, "service_unavailable");
+  }
+
   let repository: GitHubRepositoryMetadata;
   try {
-    repository = await dependencies.getRepository(parsedRepository);
+    repository = await dependencies.getRepository(parsedRepository, signal);
   } catch (error) {
+    if (signal.aborted) return errorResponse(503, "service_unavailable");
     return githubErrorResponse(error);
   }
 
+  if (signal.aborted) return errorResponse(503, "service_unavailable");
   let activeJob: ActiveIndexingJob | null;
   try {
     activeJob = await dependencies.findActiveJob(repository.githubRepoId);
   } catch {
     return errorResponse(503, "service_unavailable");
   }
+  if (signal.aborted) return errorResponse(503, "service_unavailable");
   if (activeJob) return activeJobResponse(activeJob);
 
   let commit: GitHubCommit;
@@ -183,11 +211,14 @@ export async function handleRepositorySubmission(
       parsedRepository,
       repository.defaultBranch,
       body.ref,
+      signal,
     );
   } catch (error) {
+    if (signal.aborted) return errorResponse(503, "service_unavailable");
     return githubErrorResponse(error);
   }
 
+  if (signal.aborted) return errorResponse(503, "service_unavailable");
   let result: CreateRepositoryIndexingJobResult;
   try {
     result = await dependencies.createJob({
@@ -199,16 +230,23 @@ export async function handleRepositorySubmission(
     return errorResponse(503, "service_unavailable");
   }
 
+  if (signal.aborted) return errorResponse(503, "service_unavailable");
   if (result.kind === "already_active") {
     try {
       activeJob = await dependencies.findActiveJob(repository.githubRepoId);
     } catch {
       return errorResponse(503, "service_unavailable");
     }
+    if (signal.aborted) return errorResponse(503, "service_unavailable");
     return activeJob
       ? activeJobResponse(activeJob)
       : errorResponse(409, "indexing_in_progress");
   }
+  if (result.kind === "already_indexed") return errorResponse(409, "already_indexed");
+  if (result.kind === "capacity_reached") {
+    return errorResponse(429, "indexing_capacity_reached", { "Retry-After": "60" });
+  }
+  if (result.kind === "storage_full") return errorResponse(409, "indexing_storage_full");
   if (result.kind !== "created") {
     return errorResponse(503, "service_unavailable");
   }

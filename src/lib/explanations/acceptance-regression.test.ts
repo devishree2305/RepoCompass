@@ -7,6 +7,10 @@ import { createFakeProvider, GROQ_MODEL_FORMAT_BYTES, type ProviderInput } from 
 import { retrieveEvidence } from "./retrieval";
 import { createExplanationHandler } from "./service";
 
+vi.mock(import("../db/admission"), async original => ({
+  ...await original(), reserveGroq: async () => "allowed" as const,
+}));
+
 const id = (n: number) => "123e4567-e89b-42d3-a456-" + String(n).padStart(12, "0");
 const scope = { repositoryId: id(1), snapshotId: id(2), analysisRunId: id(3), commitSha: "a".repeat(40) } satisfies Scope;
 const poolPath = "src/lib/db/pool.ts";

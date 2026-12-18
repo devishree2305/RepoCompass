@@ -1,26 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="684" viewBox="0 0 960 684" role="img" aria-labelledby="title desc">
   <title id="title">Repository ingestion and static analysis</title>
-  <desc id="desc">Indexing publishes a snapshot independently of analysis. Explorer and Path or Source search can use that snapshot immediately. Analysis features require a published run.</desc>
+  <desc id="desc">Production requires owner authorization, a submission budget and job capacity. Indexing publishes a snapshot independently of analysis. Explorer and Path or Source search can use that snapshot immediately. Analysis features require a published run.</desc>
   <defs><marker id="arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#36566d"/></marker></defs>
   <rect width="960" height="684" fill="#f8fafc"/>
   <g font-family="Arial, sans-serif" fill="#12304a">
     <text x="28" y="40" font-size="27" font-weight="700">Repository ingestion and static analysis</text>
     <rect x="28" y="62" width="430" height="102" rx="8" fill="#e5f1f4" stroke="#4d7180"/>
-    <text x="42" y="88" font-size="19" font-weight="700">1. Validate public GitHub URL</text>
-    <text x="42" y="112" font-size="16">Resolve repository metadata and ref</text>
+    <text x="42" y="88" font-size="19" font-weight="700">1. Authorize and validate GitHub URL</text>
+    <text x="42" y="112" font-size="16">Reserve budget, then resolve public repo and ref</text>
     <text x="42" y="133" font-size="16">Pin to an immutable commit</text>
     <path d="M458 113 H502" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
     <rect x="502" y="62" width="430" height="102" rx="8" fill="#e5f1f4" stroke="#4d7180"/>
     <text x="516" y="88" font-size="19" font-weight="700">2. Persist repository and queued job</text>
-    <text x="516" y="112" font-size="16">Write metadata and job in one transaction</text>
+    <text x="516" y="112" font-size="16">Check capacity and duplicates before writing</text>
     <path d="M717 164 V188" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
     <rect x="502" y="188" width="430" height="102" rx="8" fill="#e5f1f4" stroke="#4d7180"/>
     <text x="516" y="214" font-size="19" font-weight="700">3. Claim indexing job</text>
-    <text x="516" y="238" font-size="16">Worker fetches bounded tree and blobs</text>
+    <text x="516" y="238" font-size="16">Check public identity, fetch tree and blobs</text>
     <text x="516" y="259" font-size="16">Screen and hash accepted files</text>
     <path d="M502 239 H458" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
     <rect x="28" y="188" width="430" height="102" rx="8" fill="#e5f1f4" stroke="#4d7180"/>
-    <text x="42" y="214" font-size="19" font-weight="700">4. Publish successful snapshot</text>
+    <text x="42" y="214" font-size="19" font-weight="700">4. Recheck public identity and publish</text>
     <text x="42" y="238" font-size="16">On failure: retain prior successful snapshot</text>
     <text x="42" y="259" font-size="16">if one exists</text>
     <path d="M243 290 V314" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
