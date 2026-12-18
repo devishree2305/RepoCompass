@@ -187,7 +187,40 @@ The owner narrowed the implementation scope and changed the model selection to t
 | Dec 16, M8.5 final delivery | GPT-6 Luna | Light | Document owner-assisted acceptance and deliver the feature. |
 | Dec 16, documentation reconciliation | GPT-6 Luna | Light | Correct chronology and evidence attribution using the external review and owner metadata. |
 
-These settings are owner-selected. Agents inherited configuration without overrides. Exact task-to-turn and per-agent runtime attribution remains unverified. Product inference used GroqCloud `openai/gpt-oss-120b`, separately from Codex development models. Four owner-reported calls included two abstentions and two successful retests with citation navigation. Broader quality, dedicated PostgreSQL validation, mobile and accessibility acceptance, production controls, process-local quota limitations, unverified ZDR and M7 browser limitations remain open. Scheduled Codex automation, architecture visualization, hosted deployment and a runnable release remain pending.
+These settings are owner-selected. Agents inherited configuration without overrides. Exact task-to-turn and per-agent runtime attribution remains unverified. Product inference used GroqCloud `openai/gpt-oss-120b`, separately from Codex development models. Four owner-reported calls included two abstentions and two successful retests with citation navigation. Broader quality, dedicated PostgreSQL validation, mobile and accessibility acceptance, production controls, process-local quota limitations, unverified ZDR and M7 browser limitations remain open. At M8, scheduled Codex automation, architecture visualization, hosted deployment and a runnable release remained pending; the later M9.1 record below updates automation status.
+
+### M9.1 automation and delivery — December 17
+
+The owner selected GPT-6.1 Terra / Medium for the scheduled bounded engineering review; Medium suits the cross-cutting review of security, isolation and release evidence. Owner-supplied configuration and execution screenshots show that selection, daily 9:00 AM scheduling, RepoCompass, a new chat each run and all-run notifications. The owner confirmed Asia/Kolkata as intended, although the timezone was not visible in the screenshot. The owner initiated a completed manual execution. The displayed configuration does not independently verify actual runtime metadata, and the first recurring execution remains unobserved. See [M9.1 evidence](EVIDENCE_PACK.md#m91-scheduled-engineering-health-review-2026-12-17).
+
+The owner selected GPT-6 Luna / Light for this documentation correction and delivery task; Light is appropriate for a bounded reconciliation of supplied evidence. This selection is owner-reported, not independently verified runtime metadata. Historical aggregate counts are unchanged.
+### M9.2 architecture visualization — December 17
+
+The owner selected GPT-6.2 Sol / Medium for cross-component architecture inspection and accurate visualization. Medium suits the bounded verification and diagram design without proposing a new high-risk architecture. The selection is owner-reported; runtime metadata was not independently verified. Historical aggregate counts remain unchanged.
+
+The owner also selected GPT-6.2 Sol / Medium for the December 17 M9.2.1 refinement. The work used the owner's browser rendering results and an external ChatGPT-assisted screenshot review to refine diagram routing and check it against the source. Runtime metadata was not independently verified. The owner subsequently confirmed final visual acceptance.
+
+For M9.2 delivery the owner selected GPT-6 Luna / Light, appropriate for bounded documentation reconciliation and Git delivery. Runtime attribution was not independently verified. Historical counts remain unchanged.
+
+### M9.3 targeted acceptance — December 17
+
+The owner selected GPT-6.2 Sol / High because the work crosses database, snapshot, and run isolation, asynchronous browser state, and provider and citation contracts. Codex delegated the PostgreSQL, frontend, and explanation investigations to separate agents and requested a fourth, read-only independent review. Agent calls provided no model or reasoning overrides. Exact runtime and per-agent attribution were not independently verified. Historical runtime counts remain unchanged.
+
+### M9.3.2 browser acceptance — December 17
+
+The owner selected GPT-6.1 Terra / Medium for the bounded browser acceptance task. This selection is owner-reported; runtime metadata was not independently verified. Historical counts remain unchanged.
+
+### M9.3.4 delivery — December 18
+
+The owner selected GPT-6 Luna / Light for bounded documentation reconciliation and Git delivery. Earlier M9.3 investigation used owner-selected GPT-6.2 Sol / High and browser acceptance used GPT-6.1 Terra / Medium. Runtime and per-agent attribution remain unverified. Historical counts remain unchanged.
+
+### M9.4 production security and deployment readiness — December 18
+
+The owner selected GPT-6.3 Astra / High for security boundaries, shared database budgets, transactional races, worker session failure and persistent-host compatibility. The coordinating agent implemented durable admission and integrated three parallel workstreams for access, indexing and operations. A fourth agent independently applied the repository-local review skill and rechecked fixes. See [review evidence](EVIDENCE_PACK.md#stage-5--review) and the [deployment runbook](DEPLOYMENT.md). The selection is owner-reported. Exact task and per-agent runtime attribution remain unverified. Historical aggregate counts are unchanged.
+
+The owner reported a Codex usage-limit interruption and retained GPT-6.3 Astra / High after the reset. The resumed task verified the existing implementation and completed agent reports against the successful build before finishing documentation and reporting. No new delegation or full validation run was needed. The interruption does not establish token totals, costs or actual runtime model identity.
+
+M9.4.6 final reconciliation and branch delivery used owner-selected GPT-6.2 Sol / Medium for bounded documentation updates, CI migration compatibility inspection, diff review and Git delivery. The active model identifier is GPT-6.2 Sol. Reasoning effort and exact historical per-agent runtime attribution remain unverified. The task carries forward 807 default tests, incorporates 33 owner-executed PostgreSQL tests and records the owner operational acceptance. Historical aggregates remain unchanged.
 
 ### Owner-supplied runtime extraction — December 14–16
 

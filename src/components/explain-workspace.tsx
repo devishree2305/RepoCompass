@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ExplorerApiResult, FileContent, FileNode, PinnedFile } from "../lib/client/file-explorer";
-import { askRepository, validQuestion, type ExplainScope } from "../lib/client/repository-explanations";
+import { askRepository, readExplanationCitation, validQuestion, type ExplainScope } from "../lib/client/repository-explanations";
 import type { Citation, ExplanationResult } from "../lib/explanations/contracts";
 import { SourceCodeViewer } from "./source-code-viewer";
 
@@ -47,22 +47,14 @@ function ExplainSession({ scope, selectedFile, commitSha, active, readFile }: Pr
   const focusTarget = useRef<"answer" | "source" | null>(null);
   useEffect(() => () => { request.current?.abort(); request.current = null; }, []);
   useEffect(() => {
-    if (!citation) return;
+    if (!citation || !scope.snapshotId) return;
     const ctrl = new AbortController();
     sourceRequest.current = ctrl;
-    void readFile({ repositoryId: scope.repositoryId, snapshotId: scope.snapshotId!, fileId: citation.fileId, path: citation.path }, ctrl.signal).then(result => {
+    void readExplanationCitation({ repositoryId: scope.repositoryId, snapshotId: scope.snapshotId }, citation, readFile, ctrl.signal).then(result => {
       if (ctrl.signal.aborted) return;
       if (!result.ok) { setPreviewError(result.message); return; }
-      const file = result.value;
-      const { startOffset, endOffset } = citation.range;
-      if (file.repositoryId !== scope.repositoryId || file.snapshot.id !== scope.snapshotId ||
-          file.file.fileId !== citation.fileId || file.file.path !== citation.path ||
-          endOffset > file.file.content.length || file.file.content.slice(startOffset, endOffset) !== citation.excerpt) {
-        setPreviewError("The source location could not be verified.");
-        return;
-      }
-      setPreview(file);
-    }).catch(() => { if (!ctrl.signal.aborted) setPreviewError("Source could not be loaded."); });
+      setPreview(result.value);
+    });
     return () => {
       ctrl.abort();
       if (sourceRequest.current === ctrl) sourceRequest.current = null;

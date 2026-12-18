@@ -110,6 +110,20 @@ describe("repository submission client", () => {
     expect(network).toMatchObject({ ok: false, code: "network_error" });
     if (!network.ok) expect(network.message).not.toContain("private diagnostic");
   });
+
+  it.each([
+    [401, "owner_authorization_required", "An authorized owner session is required to submit a repository."],
+    [503, "mutation_access_unavailable", "Repository submission access is unavailable. Contact the owner."],
+    [429, "owner_access_rate_limited", "Access attempts are temporarily limited. Try again later."],
+    [409, "already_indexed", "This commit already has a successful indexed snapshot. Open the repository to explore it."],
+    [429, "indexing_capacity_reached", "Indexing capacity is temporarily full. Try again later."],
+    [409, "indexing_storage_full", "The indexing storage limit has been reached."],
+  ] as const)("maps access and capacity status %i / %s to safe copy", async (status, code, message) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: { code, message: "private diagnostic" } }, { status }));
+    const result = await submitRepository({ repositoryUrl: "https://github.com/octocat/repo" }, fetcher);
+    expect(result).toMatchObject({ ok: false, code, message });
+    expect(fetcher.mock.calls[0]?.[1]?.headers).toEqual({ "Content-Type": "application/json" });
+  });
 });
 
 describe("repository listing client", () => {

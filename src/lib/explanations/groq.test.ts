@@ -1,5 +1,10 @@
 import { Buffer } from "node:buffer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { reserveGroq } from "../db/admission";
+
+vi.mock(import("../db/admission"), async original => ({
+  ...await original(), reserveGroq: vi.fn(async () => "allowed" as const),
+}));
 
 import type { Citation } from "./contracts";
 import { createGroqProvider, GroqQuotaError, GroqResponseError } from "./groq";
@@ -202,6 +207,29 @@ describe("Groq transport", () => {
 });
 
 describe("Groq rolling reservations", () => {
+  it.each(["limited", "unavailable"] as const)("does not dispatch on durable admission %s", async decision => {
+    const transport = mockTransport();
+    vi.mocked(reserveGroq).mockResolvedValueOnce(decision);
+    await expect(createGroqProvider(key, transport).generate(input())).rejects
+      .toThrow(decision === "limited" ? GroqQuotaError : "Explanation generation is unavailable.");
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("checks cancellation again after a durable charge and never retries a failed dispatch", async () => {
+    const controller = new AbortController();
+    const transport = mockTransport();
+    const provider = createGroqProvider(key, transport);
+    const pending = provider.generate(input({ signal: controller.signal }));
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(transport).not.toHaveBeenCalled();
+    transport.mockRejectedValueOnce(new Error("ambiguous"));
+    await expect(provider.generate(input())).rejects.toThrow("Explanation generation is unavailable.");
+    expect(transport).toHaveBeenCalledOnce();
+    const bytes = Buffer.byteLength(transport.mock.calls[0][1]!.body as string);
+    expect(reserveGroq).toHaveBeenLastCalledWith(bytes + GROQ_MODEL_FORMAT_BYTES + 800, expect.any(AbortSignal));
+  });
+
   it("allows one active live generation per process across provider instances", async () => {
     const waiting = Promise.withResolvers<Response>();
     const transport = mockTransport();

@@ -9,11 +9,12 @@ Apply each migration once, in filename order, with PostgreSQL's `psql` client. E
 ```powershell
 psql -h localhost -p 5432 -U repocompass_test_user -d repocompass_test -W -v ON_ERROR_STOP=1 --single-transaction -f db/migrations/0001_create_repository_index_tables.sql
 psql -h localhost -p 5432 -U repocompass_test_user -d repocompass_test -W -v ON_ERROR_STOP=1 --single-transaction -f db/migrations/0002_create_analysis_tables.sql
+psql -h localhost -p 5432 -U repocompass_test_user -d repocompass_test -W -v ON_ERROR_STOP=1 --single-transaction -f db/migrations/0003_create_admission_events.sql
 ```
 
 Configure the `psql` connection through a secure libpq service or password file, or use its interactive connection options and password prompt. Do not put a password or a credential-bearing `DATABASE_URL` in shell history, command output, or documentation. The application itself continues to read its connection string exclusively from `DATABASE_URL`.
 
-The commands show the complete sequence for a fresh dedicated test database. If migration 0001 is already applied, apply only 0002 after review and approval. Migrations are intended to fail if their schema objects already exist; do not use `IF NOT EXISTS` to hide schema drift. Add subsequent changes in new numbered files. Record applied versions in the deployment/change record until a migration ledger and runner are justified by multi-environment operations.
+The commands show the complete sequence for a fresh dedicated test database. For an existing database, apply only outstanding files after review and approval. If 0001 and 0002 are present, only 0003 is outstanding. Migrations are intended to fail if their schema objects already exist; do not use `IF NOT EXISTS` to hide schema drift. Add subsequent changes in new numbered files. Record applied versions in the deployment/change record until a migration ledger and runner are justified by multi-environment operations.
 
 ## Initial schema
 
@@ -24,6 +25,14 @@ Extensions are normalized to lowercase and include the leading dot (for example,
 The schema stores bounded eligible text content and its SHA-256 hash when available. Ingestion remains responsible for repository/file size limits, path normalization, excluding binary/generated/vendored content, and deciding which content is safe to retain. No migration should be applied as part of a build or test command.
 
 `0002_create_analysis_tables.sql` adds versioned analysis runs, per-file outcomes, syntactic symbols, and module references. Composite unique constraints on existing job/file primary keys support foreign keys that bind each run and its file evidence to one indexing snapshot. It does not alter migration 0001. Only successful indexing snapshots may receive a run through the guarded persistence operation. `succeeded` means all expected files were accounted for and graph coverage is complete; `partial` means all expected files were accounted for but coverage has explicit gaps. Only these terminal states are published. Failed, queued, and running runs remain unpublished. Dependency graph edges are derived from references rather than stored redundantly.
+
+### M9.4 durable admission
+
+`0003_create_admission_events.sql` adds a constrained, indexed ledger with no request payloads. Apply before enabling production submission or any live Groq use. The DDL uses identity columns, checks and a B-tree index, and the application uses transaction advisory locks, aggregate filters and READ COMMITTED snapshots. These features are compatible by inspection with PostgreSQL 17 (CI) and 19 (owner test target). Owner PostgreSQL 19.0 acceptance passed on December 18. Hosted PostgreSQL 17 CI execution remains pending. A failed single-transaction migration rolls back. Check the cause and existing schema before retrying. Keep the ledger intact during application rollback. See [deployment and recovery](../../docs/DEPLOYMENT.md).
+
+After separate owner approval, stop workers and other writers against the existing isolated `repocompass_test`. Verify 0001–0002, apply only missing migrations and provide the protected test URL locally. Run `npm run test:integration`. The indexing cases require no active jobs and at least three free slots (at most nine retained jobs). Never clear unrelated data to fit. The quota cases create and drop only a uniquely named test copy of the migrated ledger in the public schema, requiring schema CREATE for the isolated test role. They exercise competing clients, pool replacement, count and unit ceilings, expiry and failed-insert rollback. No normal database is authorized for these checks.
+
+On December 18 the owner applied migration 0003 to `repocompass_test` using single-transaction and ON_ERROR_STOP, verified eight tables and passed all 33 dedicated tests across five files in 8.46 seconds. The owner cleared the temporary test URL afterward. The development database was backed up before migration while the application was stopped, then migrated with exit code 0. Eight tables and the ledger identity, primary key, timestamp default, index and check constraint were verified. The archive listing contained 55 TOC entries. Full restore remains pending.
 
 ## Opt-in PostgreSQL integration tests
 
@@ -38,7 +47,7 @@ $env:REPOCOMPASS_TEST_DATABASE_URL = 'postgresql://repocompass_test_user:<encode
 npm run test:integration
 ```
 
-The suite requires this explicit variable, accepts only the exact `repocompass_test` database name, refuses a target matching `DATABASE_URL` when that variable is present in the process environment, verifies `current_database()` before tests, and checks the tables required by each integration file. It does not load `.env.local` and never falls back to `DATABASE_URL`. Tests create uniquely named fixture repositories and delete only those fixture repository UUIDs after each test; cascades remove fixture jobs, files, and analysis data. Treat this database as disposable and do not store unrelated data in it.
+The suite requires this explicit variable, accepts only the exact `repocompass_test` database name, refuses a target matching `DATABASE_URL` when that variable is present in the process environment, verifies `current_database()` before tests, and checks the tables required by each integration file. It does not load `.env.local` and never falls back to `DATABASE_URL`. Repository tests clean up their own fixtures by UUID or a collision-checked synthetic GitHub ID. Cascades remove associated jobs, files and analysis data. The quota tests drop only their isolated ledger copy. Treat this database as disposable and do not store unrelated data in it.
 
 On 2026-12-06, the user reported that the dedicated `repocompass_test` database was created on PostgreSQL 19, this migration was applied there, and all six live integration tests passed in 1.12 seconds. Development database row counts were 0/0/0 before and after the run, and the test connection environment variable was cleared afterward. This is user-performed live validation; Codex did not execute the integration suite or connect to either database. The suite remains opt-in.
 

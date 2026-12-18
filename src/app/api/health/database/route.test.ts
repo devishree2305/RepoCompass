@@ -23,7 +23,7 @@ describe("GET /api/health/database", () => {
       status: "ok",
       database: "available",
     });
-    expect(query).toHaveBeenCalledWith("SELECT 1 AS connected");
+    expect(query).toHaveBeenCalledWith({ text: "SELECT 1 AS connected", query_timeout: 1_000 });
   });
 
   it("returns a generic unavailable response when the query fails", async () => {
@@ -34,6 +34,7 @@ describe("GET /api/health/database", () => {
     const payload = await response.json();
 
     expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(payload).toEqual({ status: "unavailable", database: "unavailable" });
     expect(JSON.stringify(payload)).not.toContain("private connection diagnostic");
   });

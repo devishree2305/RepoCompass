@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { GROQ_LIMITS, reserveGroq } from "../db/admission";
 
 import { isRecord } from "./contracts";
 import {
@@ -15,10 +16,6 @@ const MODEL = "openai/gpt-oss-120b";
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
-const REQUESTS_PER_MINUTE = 5;
-const REQUESTS_PER_DAY = 50;
-const TOKENS_PER_MINUTE = 7_600;
-const TOKENS_PER_DAY = 190_000;
 
 export class GroqQuotaError extends Error {
   constructor() {
@@ -45,8 +42,8 @@ function reserve(tokens: number): () => void {
   quota.dispatched = quota.dispatched.filter(entry => now - entry.time < DAY_MS);
   const minute = quota.dispatched.filter(entry => now - entry.time < MINUTE_MS);
   const sumTokens = (entries: GroqQuota["dispatched"]) => entries.reduce((sum, entry) => sum + entry.tokens, 0);
-  if (quota.active || minute.length >= REQUESTS_PER_MINUTE || quota.dispatched.length >= REQUESTS_PER_DAY ||
-      sumTokens(minute) + tokens > TOKENS_PER_MINUTE || sumTokens(quota.dispatched) + tokens > TOKENS_PER_DAY) {
+  if (quota.active || minute.length >= GROQ_LIMITS.minute || quota.dispatched.length >= GROQ_LIMITS.day ||
+      sumTokens(minute) + tokens > GROQ_LIMITS.minuteUnits || sumTokens(quota.dispatched) + tokens > GROQ_LIMITS.dayUnits) {
     throw new GroqQuotaError();
   }
   // Check and reserve synchronously before the single dispatch. A failed or
@@ -72,6 +69,10 @@ export function createGroqProvider(apiKey: string, transport: typeof fetch = fet
 
       const release = reserve(inputBudget + completionBudget);
       try {
+        const admission = await reserveGroq(inputBudget + completionBudget, input.signal);
+        input.signal.throwIfAborted();
+        if (admission === "limited") throw new GroqQuotaError();
+        if (admission !== "allowed") throw new Error("Explanation generation is unavailable.");
         const response = await transport(ENDPOINT, {
           method: "POST",
           headers: {

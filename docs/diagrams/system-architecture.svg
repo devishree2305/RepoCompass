@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="596" viewBox="0 0 960 596" role="img" aria-labelledby="title desc">
+  <title id="title">RepoCompass system architecture</title>
+  <desc id="desc">A persistent Next.js application serves public reads and requires owner access for mutations. PostgreSQL tracks admission budgets. The API writes queued jobs to PostgreSQL, where the in-process worker claims them. Both use GitHub. Only the server-side adapter calls optional Groq.</desc>
+  <defs><marker id="arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#36566d"/></marker></defs>
+  <rect width="960" height="596" fill="#f8fafc"/>
+  <g font-family="Arial, sans-serif" fill="#12304a">
+    <text x="28" y="40" font-size="27" font-weight="700">RepoCompass system architecture</text>
+    <rect x="220" y="144" width="520" height="294" rx="12" fill="#edf4f8" stroke="#668396" stroke-dasharray="7 5"/>
+    <text x="240" y="170" font-size="18" font-weight="700">Persistent Next.js / Node process</text>
+    <rect x="340" y="61" width="280" height="60" rx="8" fill="#edf4f8" stroke="#4d7180"/>
+    <text x="354" y="87" font-size="19" font-weight="700">Browser</text>
+    <text x="354" y="111" font-size="16">React workspace</text>
+    <rect x="260" y="192" width="420" height="78" rx="8" fill="#e5f1f4" stroke="#4d7180"/>
+    <text x="274" y="218" font-size="19" font-weight="700">Node API routes</text>
+    <text x="274" y="242" font-size="16">Public reads · Owner-only submission and Explain</text>
+    <rect x="260" y="340" width="420" height="78" rx="8" fill="#e5f1f4" stroke="#4d7180"/>
+    <text x="274" y="366" font-size="19" font-weight="700">In-process background worker</text>
+    <text x="274" y="390" font-size="16">Indexing and analysis under a PostgreSQL lock</text>
+    <rect x="22" y="245" width="168" height="104" rx="8" fill="#fff3dc" stroke="#4d7180"/>
+    <text x="36" y="271" font-size="19" font-weight="700">GitHub API</text>
+    <text x="36" y="295" font-size="16">Public repos</text>
+    <text x="36" y="316" font-size="16">Server token (opt.)</text>
+    <rect x="770" y="214" width="168" height="102" rx="8" fill="#fff3dc" stroke="#4d7180"/>
+    <text x="784" y="240" font-size="19" font-weight="700">Groq service</text>
+    <text x="784" y="264" font-size="16">Optional inference</text>
+    <text x="784" y="285" font-size="16">Server-only key</text>
+    <rect x="340" y="484" width="280" height="76" rx="8" fill="#edf4f8" stroke="#4d7180"/>
+    <text x="354" y="510" font-size="19" font-weight="700">PostgreSQL</text>
+    <text x="354" y="534" font-size="16">Jobs, files, analysis and quotas</text>
+    <path d="M480 121 V192" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="492" y="139" font-size="14">HTTPS via gateway</text>
+    <path d="M260 212 H104 V245" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="27" y="201" font-size="14">Metadata + commit</text>
+    <path d="M260 385 H104 V349" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="28" y="409" font-size="14">Pinned tree + blobs</text>
+    <path d="M680 232 H770" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="753" y="199" font-size="14">Consented request</text>
+    <path d="M608 270 V307 H710 V463 H565 V484" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="420" y="299" font-size="15">Reserve, queue or read</text>
+    <path d="M412 418 V484" fill="none" stroke="#36566d" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="425" y="459" font-size="15">Lock, claim and publish</text>
+    <text x="28" y="582" font-size="15">Solid arrows: calls and SQL. Jobs run asynchronously through PostgreSQL. Amber: external services.</text>
+  </g>
+</svg>

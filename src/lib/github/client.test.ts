@@ -88,7 +88,7 @@ describe("GitHub REST client", () => {
     await expect(client.getRepository(repository)).rejects.toMatchObject({ code: "redirect_rejected" });
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls[0][0]).toBe("https://api.github.com/repos/facebook/react");
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: "manual" });
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: "manual", cache: "no-store" });
     expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ Authorization: `Bearer ${testToken}` });
   });
 

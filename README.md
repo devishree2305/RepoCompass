@@ -2,7 +2,13 @@
 
 [![CI](https://github.com/devishree2305/RepoCompass/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/devishree2305/RepoCompass/actions/workflows/ci.yml)
 
-RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring successful snapshots with a read-only source viewer. The backend provides GitHub ingestion, bounded in-process indexing and analysis workers, and snapshot-pinned repository/file APIs. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest dependency resolution, versioned PostgreSQL persistence, and automatic analysis. M6.5 provides read-only analysis APIs; M6.6 adds a dedicated dependency explorer with an interactive, bounded graph. M6.6 is merged to `main`; its hosted CI passed, while targeted browser retesting of the three review fixes remains outstanding. M6.7's focused analysis hardening review found no release-critical application defect; bounded TypeScript path-alias support remains deferred. Repository-wide search and AI explanations remain planned.
+RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring successful snapshots with a read-only source viewer. The backend provides GitHub ingestion, bounded in-process indexing and analysis workers, and snapshot-pinned repository/file APIs. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest dependency resolution, versioned PostgreSQL persistence, and automatic analysis. M6.5 provides read-only analysis APIs; M6.6 adds a dedicated dependency explorer with an interactive, bounded graph. M6.6 is merged to `main`; its hosted CI passed, while targeted browser retesting of the three review fixes remains outstanding. M6.7's focused analysis hardening review found no release-critical application defect; bounded TypeScript path-alias support remains deferred. Path, Symbol and Source search and evidence-grounded AI explanations are implemented, with validated citation locations and source navigation. Public visitors can explore existing snapshots and run bounded searches. Production submission and Explain require owner authorization. Live Groq also requires consent and durable PostgreSQL quota admission.
+
+## Architecture
+
+![System architecture](docs/diagrams/system-architecture.svg)
+
+See the [architecture documentation](docs/ARCHITECTURE.md) for ingestion, analysis, explanations and operational limits.
 
 ## Requirements
 
@@ -13,10 +19,10 @@ RepoCompass helps developers understand undocumented and unfamiliar software rep
 
 ```powershell
 npm install
-npm run dev
+npx next dev --hostname 127.0.0.1
 ```
 
-Open <http://localhost:3000> for the homepage and <http://localhost:3000/api/health> for the health check. To run the indexing worker, configure PostgreSQL and apply the initial schema as described below before starting the app. The worker starts from Next.js instrumentation in the Node.js server runtime.
+Open <http://127.0.0.1:3000> and check <http://127.0.0.1:3000/api/health>. Before starting the worker, configure PostgreSQL and apply migrations 0001–0003. To enable local submission and Explain, explicitly set `REPOCOMPASS_ALLOW_LOCAL_MUTATIONS=true` in ignored `.env.local` with both owner settings absent. Bind only to loopback as shown and never forward this listener. Host and Origin cannot authenticate network peers. The worker starts from Next.js instrumentation in the Node.js server runtime.
 
 The Overview page accepts a public GitHub repository URL and an optional branch, tag, or commit ref. Successful submissions navigate to the repository page while indexing continues in the background. The Repositories page loads real repository metadata from the read API and supports cursor-based pagination. Repository dashboards show the current job, requested ref, resolved commit, progress, timestamps, latest successful snapshot, and paginated indexing history. Active jobs are polled sequentially about every 1.5 seconds; transient failures back off to at most 8 seconds. Monitoring stops on completion, unmount, job change, or after 10 minutes. A monitoring timeout only pauses the browser monitor and never marks a job failed. Failed or in-progress attempts do not replace the latest successful snapshot.
 
@@ -51,9 +57,9 @@ For deployment, configure `GITHUB_TOKEN` as a server runtime secret in the persi
 
 Keep the real password in `.env.local`; do not put it in `.env.example` or another committed file. `.env.local` is ignored by Git. If the password contains reserved URL characters, percent-encode them in the connection string.
 
-With PostgreSQL running and `.env.local` configured, start the app with `npm run dev` and open <http://localhost:3000/api/health/database>. It performs a read-only `SELECT 1` check and returns only a generic available/unavailable status. The existing `/api/health` endpoint remains an application liveness check and does not depend on PostgreSQL.
+With PostgreSQL running and `.env.local` configured, start the app with `npx next dev --hostname 127.0.0.1` and open <http://127.0.0.1:3000/api/health/database>. It performs a read-only `SELECT 1` check and returns only a generic available/unavailable status. The existing `/api/health` endpoint remains an application liveness check and does not depend on PostgreSQL. `/api/health/worker` reports recent worker lock ownership after recovery.
 
-The repository/indexing tables are defined in `db/migrations/0001_create_repository_index_tables.sql`; M6.3 adds versioned analysis tables in `db/migrations/0002_create_analysis_tables.sql`. Apply each migration once, in order, using the protected `psql` instructions in `db/migrations/README.md`; application startup does not run migrations.
+The repository/indexing tables are defined in `db/migrations/0001_create_repository_index_tables.sql`; M6.3 adds versioned analysis tables in `db/migrations/0002_create_analysis_tables.sql`. M9.4 adds `0003_create_admission_events.sql`. Apply each migration once, in order, using the protected `psql` instructions in `db/migrations/README.md`; application startup does not run migrations.
 
 ## Submit a repository
 
@@ -63,7 +69,7 @@ The repository/indexing tables are defined in `db/migrations/0001_create_reposit
 {"repositoryUrl":"https://github.com/facebook/react","ref":"main"}
 ```
 
-The endpoint returns `202 Accepted` with a queued job ID, resolved commit SHA, initial progress, and a status URL at `/api/indexing-jobs/{jobId}`. It rejects active duplicate jobs with `409`; once a previous job is terminal, another submission creates a new indexing attempt. Request validation, GitHub calls, persistence, and the background worker do not wait for indexing completion inside the submission request.
+The endpoint returns `202 Accepted` with a queued job ID, resolved commit SHA, initial progress, and a status URL at `/api/indexing-jobs/{jobId}`. Active duplicates return `409`. Production also rejects a previously successful commit and a full retained-job allocation with `409`. Failed attempts can be retried within capacity. Request validation, GitHub calls, persistence, and the background worker do not wait for indexing completion inside the submission request.
 
 ## Repository and indexing status APIs
 
@@ -149,9 +155,11 @@ npm run build
 
 The optional PostgreSQL integration suite is separate from `npm test` and requires a dedicated, migrated `repocompass_test` database plus `REPOCOMPASS_TEST_DATABASE_URL`. Follow the isolation and setup instructions in [`db/migrations/README.md`](db/migrations/README.md) before running `npm run test:integration`. Do not point it at the development database. The user initially reported all 8 lifecycle tests passing in 1.12 seconds. After Milestone 5.1, the user reported all 11 tests then present passing in 1.34 seconds after fixing a test pagination isolation issue. After Milestone 5.2, the user confirmed all integration tests passed but did not provide the exact count or duration. The dedicated database retains the earlier `octocat/Hello-World` smoke-test repository. Codex does not run the live suite as part of `npm test`.
 
-The user also reported a local production-server smoke run against `repocompass_test` at `127.0.0.1:3001`: application and database health checks passed, and all five repository submission/read API operations succeeded for public repository `octocat/Hello-World`. The job progressed from queued to succeeded with 1/1 files processed and 100% progress. See the Evidence Pack for reported identifiers and run details. This was local validation, not a public deployment. The API currently has no user authentication or per-user quota; any public deployment needs an explicit abuse/security policy, and the submission limiter remains shared and process-local.
+The user also reported a local production-server smoke run against `repocompass_test` at `127.0.0.1:3001`: application and database health checks passed, and all five repository submission/read API operations succeeded for public repository `octocat/Hello-World`. The job progressed from queued to succeeded with 1/1 files processed and 100% progress. See the Evidence Pack for reported identifiers and run details. This was local validation, not a public deployment. This smoke test predates the M9.4 access and admission requirements.
 
 The user also reports successful HTTP smoke tests for the file-tree and file-content endpoints against the retained `octocat/Hello-World` repository. The content endpoint returned the expected repository and successful snapshot metadata, commit SHA, README documentation metadata with a 13-byte size, and exact content `Hello World!\n`. Neither endpoint returned a content hash. These are user-performed checks; Codex did not connect to PostgreSQL or run the live integration suite.
+
+For M9.3 owner acceptance results, remaining accessibility checks and live evaluation details, see [M9.3 owner-assisted acceptance](docs/M9_3_ACCEPTANCE.md).
 
 ## Persistent Node.js runtime
 
@@ -162,7 +170,10 @@ npm run build
 npm start
 ```
 
-Deploy this app on a persistent Node.js runtime. The in-process indexing worker must not run in a serverless environment that may terminate the process between requests. It acquires a PostgreSQL advisory lock, recovers interrupted jobs, and then processes queued jobs. GitHub REST API quota and the process-local shared submission limiter remain deployment constraints.
+Deploy this app on a persistent Node.js runtime. The in-process indexing worker must not run in a serverless environment that may terminate the process between requests. It acquires a PostgreSQL advisory lock, recovers interrupted jobs, and then processes queued jobs. Follow the [deployment runbook](docs/DEPLOYMENT.md) for gateway security, database TLS, health probes and recovery. Owner acceptance on December 18 verified PostgreSQL 19.0 migration 0003 on both local databases, 33 integration tests, all three health endpoints, four HTTP checks, eight browser checks and idle-worker restart. Together with 807 default tests, M9.4 records 840 passing tests across 75 files. Hosted acceptance remains pending.
+
+- Set server-only `REPOCOMPASS_PUBLIC_ORIGIN` and `REPOCOMPASS_OWNER_TOKEN` to enable production POSTs. The browser holds no owner key. Use a protected owner client or an authenticated gateway that supplies the bearer only for approved requests. Missing or invalid configuration disables writes. No end-user accounts are required.
+- Production reserves up to two submissions per rolling minute and twelve per day before GitHub. At most two jobs may be queued or running globally and one per repository. Twelve retained attempts, including failures, stop further indexing until owner review. Monitor real storage and GitHub usage. Use only public-read credentials or omit the GitHub token.
 
 ### Explain workspace
 
@@ -176,8 +187,8 @@ REPOCOMPASS_GROQ_FREE_TIER=1
 GROQ_API_KEY=<your-server-only-key>
 ```
 
-Remove `REPOCOMPASS_EXPLANATIONS_FAKE` if present and restart the development process. Open an indexed public repository that you are authorized to process. In Explain, review and explicitly accept transmission of your question and selected source excerpts before asking. Omit credentials and confidential text. Enable Zero Data Retention in the Groq Console if available for your account and requirements. RepoCompass does not inspect that setting. See [Groq data controls](https://console.groq.com/docs/your-data).
+Remove `REPOCOMPASS_EXPLANATIONS_FAKE` if present and restart the development process. Open an indexed public repository that you are authorized to process. In Explain, review and explicitly accept transmission of your question and selected source excerpts before asking. Omit credentials and confidential text. The owner confirmed the free plan and Inference APIs Zero Data Retention on December 18. Reconfirm these settings before enabling live inference. RepoCompass does not inspect that setting. See [Groq data controls](https://console.groq.com/docs/your-data).
 
 For a local fixture demo set only `REPOCOMPASS_EXPLANATIONS_FAKE=1` and restart in development mode. Fixture responses are labeled. Live and fixture opt-ins conflict and disable the provider. The default is disabled.
 
-The app applies rolling quotas per process. These reset on restart and cannot account for other applications or instances sharing the Groq organization. Keep the account on the free plan and restrict live access before enabling it. See [architecture](docs/ARCHITECTURE.md#m83-explain-and-groq-pilot) for limits.
+All live dispatches require migration 0003, including in development. Shared PostgreSQL reservations survive restarts and charge failed calls. The free-tier pilot caps requests at 5/minute and 50/24 hours, with conservative combined budgets of 7,600 and 190,000 units respectively. Verify provider retention and free-plan limits before enabling. External organization usage is outside this ledger. See [architecture](docs/ARCHITECTURE.md#m83-explain-and-groq-pilot) for limits.
