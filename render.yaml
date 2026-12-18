@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: repocompass
+    runtime: node
+    plan: free
+    numInstances: 1
+    branch: feat/m10-production-release
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node scripts/render-start.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22.24.0"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REPOCOMPASS_PUBLIC_ORIGIN
+        sync: false
+      - key: REPOCOMPASS_OWNER_TOKEN
+        sync: false
+      - key: REPOCOMPASS_GATEWAY_PASSWORD
+        sync: false

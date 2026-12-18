@@ -222,6 +222,16 @@ The owner reported a Codex usage-limit interruption and retained GPT-6.3 Astra /
 
 M9.4.6 final reconciliation and branch delivery used owner-selected GPT-6.2 Sol / Medium for bounded documentation updates, CI migration compatibility inspection, diff review and Git delivery. The active model identifier is GPT-6.2 Sol. Reasoning effort and exact historical per-agent runtime attribution remain unverified. The task carries forward 807 default tests, incorporates 33 owner-executed PostgreSQL tests and records the owner operational acceptance. Historical aggregates remain unchanged.
 
+The owner subsequently supplied GitHub connector verification of PR #9, both required CI jobs, manual @codex review at 19:51:36 IST on December 18 against `a6a74a9` with no findings, and merge at 19:55:51 IST. The PR review is code-review evidence, with no separate security review reported. Exact runtime model and effort of that review remain unverified. See [PR #9](https://github.com/devishree2305/RepoCompass/pull/9).
+
+### M10.1 merge reconciliation and deployment planning — December 18
+
+The active model identifier was GPT-6.2 Sol. No reasoning-effort selection or per-task usage measurements were supplied for this checkpoint. The task combined Git synchronization and evidence reconciliation with implementation inspection, official web research, cost and hosting compatibility analysis and ordered release acceptance planning. No model/effort attribution was inferred from prior milestones. The previously reported aggregate counts remain unchanged. See the [deployment plan](M10_DEPLOYMENT_PLAN.md).
+
+### M10.2 zero-cost demonstration preparation — December 18
+
+The active model identifier is GPT-6.2 Sol. The owner selected strictly free Render as the deployment candidate. The task used official provider documentation, native Node gateway implementation, mock-upstream regressions, build and operational instructions. Reasoning-effort selection and token usage were not supplied. Historical counts remain unchanged.
+
 ### Owner-supplied runtime extraction — December 14–16
 
 The owner ran a PowerShell metadata-only extraction across local Codex session creation dates, filtering `turn_context` strictly later than 2026-12-14T16:34:41Z. External ChatGPT-assisted analysis counted the supplied output. The first record was 2026-12-14T16:47:43.529Z and the last was 2026-12-16T15:42:48.834Z. All dates and timestamps below are UTC.

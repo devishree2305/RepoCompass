@@ -23,7 +23,7 @@ Model usage and verification limits are tracked in `docs/MODEL_USAGE.md`. This E
 | Model and effort discipline | [Model usage](MODEL_USAGE.md) separates owner-selected settings, aggregate runtime records and attribution gaps. |
 | Working product | [M8 acceptance](#m8-final-owner-assisted-live-acceptance-2026-12-16), [offline validation](#m84-owner-assisted-explain-acceptance-and-offline-reproduction) and [PR #7](https://github.com/devishree2305/RepoCompass/pull/7) document grounded answers and source navigation. |
 | Targeted acceptance | [M9.3 checklist](M9_3_ACCEPTANCE.md) records owner PostgreSQL, browser and bounded live quality acceptance. |
-| Production readiness | [Access and budgets](DEPLOYMENT.md#owner-access-and-budgets), [migration](../db/migrations/0003_create_admission_events.sql), [tests](#stage-4--test) and [review](#stage-5--review). Owner database and local operational acceptance passed. Hosted acceptance remains pending. |
+| Production readiness | [Access and budgets](DEPLOYMENT.md#owner-access-and-budgets), [migration](../db/migrations/0003_create_admission_events.sql), [tests](#stage-4--test) and [review](#stage-5--review). Owner database and local operational acceptance passed; [PR #9](https://github.com/devishree2305/RepoCompass/pull/9) merged after successful PR CI and code review. [M10 deployment planning](M10_DEPLOYMENT_PLAN.md) addresses hosted operational acceptance. |
 | Architecture visualization | [System, ingestion and explanation diagrams](ARCHITECTURE.md#system-architecture) document implemented boundaries and remaining limits. |
 | Originality | [Architecture](ARCHITECTURE.md) and [M8 implementation](#m82-backend-and-parallel-implementation-2026-12-15) connect snapshot-pinned understanding, bounded static analysis, searchable source evidence, grounded explanations and validated citation locations with source navigation. |
 
@@ -41,7 +41,7 @@ This index points to project evidence without assigning a competition score or i
 
 ## Daily Development Timeline
 
-One summary row per calendar day, based on dated lifecycle evidence and available history. Continue this timeline for later milestones; where detail is limited, the gap is stated rather than inferred.
+Dated summary rows, separated by milestone when multiple checkpoints occur on the same day, based on lifecycle evidence and available history. Continue this timeline for later milestones; where detail is limited, the gap is stated rather than inferred.
 
 | Date | Milestones / Tasks | Key Progress and Outcomes | Lifecycle Stages | Supporting Evidence |
 |---|---|---|---|---|
@@ -62,7 +62,9 @@ One summary row per calendar day, based on dated lifecycle evidence and availabl
 | 2026-12-16 | M8.2–M8.5 grounded explanations | Completed the backend begun December 15, integrated Explain and Groq, investigated two live abstentions, remediated retrieval and recorded two successful owner-assisted retests. Delivered the feature and merged PR #7. | Build, Test, Review, Document, Ship | [Backend](#m82-backend-and-parallel-implementation-2026-12-15), [M8.4](#m84-owner-assisted-explain-acceptance-and-offline-reproduction), [acceptance](#m8-final-owner-assisted-live-acceptance-2026-12-16), [delivery](#m85-feature-delivery-2026-12-16). |
 | 2026-12-17 | M9.1 automation, M9.2 diagrams and M9.3 targeted acceptance | Configured the native review, recorded its manual run, corrected the README finding, and created and refined source-mapped diagrams after owner browser rendering and external screenshot review. The owner accepted the revised diagrams. M9.3 added targeted regression coverage and prepared owner checks. Recurring execution remains pending. | Understand, Plan, Build, Test, Review, Document, Automate | [M9.1 automation](#m91-scheduled-engineering-health-review-2026-12-17), [M9.3 acceptance](M9_3_ACCEPTANCE.md) and [PR #8](https://github.com/devishree2305/RepoCompass/pull/8). |
 | 2026-12-18 | M9.3 final acceptance | Owner confirmed 19/19 manual browser and citation checks and bounded live evaluation. M9.3 accepted for delivery with documented limitations. | Test, Review, Document, Ship | [Acceptance record](M9_3_ACCEPTANCE.md). |
-| 2026-12-18 | M9.4 production security | Three parallel workstreams, shared admission and review fixes passed local checks. The owner reported a usage-limit interruption during final documentation. Recovery verified the existing build inputs. Owner PostgreSQL, local operational and revised diagram acceptance closed on December 18. | Understand, Plan, Build, Test, Review, Document | [Deployment contract](DEPLOYMENT.md) and [review](#stage-5--review). |
+| 2026-12-18 | M9.4 production security | Three parallel workstreams, shared admission and review fixes passed local checks. The owner reported a usage-limit interruption during final documentation. Recovery verified the existing build inputs. Owner PostgreSQL, local operational and revised diagram acceptance closed on December 18. PR #9 merged after successful CI and code review. | Understand, Plan, Build, Test, Review, Document | [Deployment contract](DEPLOYMENT.md) and [review](#stage-5--review). |
+| 2026-12-18 | M10.1 merge reconciliation and deployment planning | Synchronized main to the verified M9 merge, created the M10 branch and inspected runtime/provider constraints with official web research. Hosting selection and owner approval remain pending. | Understand, Plan, Review, Document | [M10 deployment plan](M10_DEPLOYMENT_PLAN.md), [PR #9](https://github.com/devishree2305/RepoCompass/pull/9). |
+| 2026-12-18 | M10.2 Render Free deployment preparation | Owner selected strictly free Render demonstration; prepared native gateway, private Next launcher, configuration, role and setup guide. | Understand, Plan, Build, Test, Review, Document, Ship | [Render setup](M10_RENDER_SETUP.md). |
 
 ## Stage 1 — Understand
 
@@ -90,6 +92,10 @@ Establish the problem, intended users, repository-understanding workflow, constr
 ### Implementation, tests, reviews, deployment, automation
 
 At initial project framing, implementation and tests were pending. Record later user research or validation evidence here if it informs understanding. Deployment and automation are not applicable at this stage so far.
+
+M10.1 inspected the merged application, package scripts, environment template, worker, parser, PostgreSQL pool, admissions, authorization and deployment runbook. One-second polling and advisory-lock ownership constrain database compute sleep and connection pooling. Free hosted functions or services that suspend the worker are unsuitable for continuous operation. Verified provider terms and unresolved account conditions are recorded in the [M10 plan](M10_DEPLOYMENT_PLAN.md).
+
+M10.2 accepted idle suspension for a bounded demonstration after inspecting Render free limits, native Node support and database connection modes. Internal PostgreSQL TLS cannot verify host identity. The selected plan uses the external direct TLS endpoint with restricted IP access or Supabase session-mode fallback. Actual resource fit and hosted recovery remain unverified.
 
 ## Stage 2 — Plan
 
@@ -146,6 +152,10 @@ The three agents finished their investigations without repository edits or Git w
 | Originality and innovation | Combine snapshot-pinned text, declarations and syntax-derived references into checked citations that open the original indexed source, with visible coverage gaps and an explicit abstention path. |
 
 M7's automated computer-use attempts stopped before navigation. Targeted attribution and pagination-focus retests, browser diagnostics, independent review closure and runtime model verification remain pending. The owner's 13 earlier browser checks remain recorded in Stage 4.
+
+M10.1 researched persistent hosting and PostgreSQL combinations using official provider documentation. The proposed pilot uses a public read-only authority, a separate authenticated owner authority and a private Node listener with a single session-capable PostgreSQL primary. Northflank Sandbox is conditional on free limits and account verification. Oracle Always Free offers VM capacity with card and reclamation caveats; owner-hosted and reproducible local alternatives avoid unapproved paid upgrades. The [M10 plan](M10_DEPLOYMENT_PLAN.md) defines staged acceptance and rollback gates. No provisioning or deployment was performed.
+
+M10.2 selected a single public gateway within the Render service, with private loopback Next, independent owner login, short Secure/HttpOnly/SameSite session, exact route and origin checks, global ingress bounds and bearer injection. No redesign of indexing or durable admission was required. [Blueprint and setup](M10_RENDER_SETUP.md).
 
 ## Stage 3 — Build
 
@@ -264,7 +274,13 @@ The owner chose GroqCloud GPT-OSS 120B for a zero-expenditure pilot and reported
 
 The application restricts its own process usage and requires a free-plan acknowledgement. Shared organization use and account billing status remain outside the application. Live activation requires a controlled single-process deployment and restricted access. The owner must keep the account on its free plan and confirm the Groq retention settings. See [architecture](ARCHITECTURE.md#m83-explain-and-groq-pilot).
 
+M10.2 implemented the dependency-free [gateway](../scripts/render-gateway.mjs) and [launcher](../scripts/render-start.mjs), including runtime asset validation, bounded ingress and health monitoring for prolonged worker unavailability following deploy overlap or session loss. The configuration pins a Node 22 patch and uses no paid resource or automatic deployment.
+
 ## Stage 4 — Test
+
+M10.2 passed 3/3 local gateway checks (mock upstream and TLS configuration rejection), 80/80 focused application regressions across nine files, lint, typecheck and an isolated Next.js production build. The initial isolated build failed due to a missing Babel runtime in the old temporary dependency copy; refreshing installed dependencies resolved it. Windows local checks do not establish Render Linux resource fit, TLS, role grants, cold-start or shutdown acceptance.
+
+The owner independently verified [M9 PR CI run 50313145518](https://github.com/devishree2305/RepoCompass/actions/runs/50313145518). The two required jobs completed successfully: `Lint, typecheck, unit tests, and build` and `PostgreSQL integration tests`. Restricted integration role setup, ordered migration execution and integration tests passed. These are the owner's GitHub connector observations and overlap the accepted 840-test local evidence. Post-merge main CI was not visible at the owner's check.
 
 M9.4 offline validation on December 18 passed **807/807 default tests in 70 files**, lint and typecheck. After duplicate listener removal, 122 focused tests across six files passed. Focused checks overlap the default suite. The first isolated build stopped before compilation because the temporary dependency copy lacked the compiled Babel runtime package. A fresh isolated copy with installed dependencies and no environment files passed `npm run build` with Next.js 16.5.0. It included all three health routes. Git whitespace checks covered tracked changes and all 11 intended new files. Markdown tables and changed local links passed, as did structural and measured text-width checks for all three SVGs.
 
@@ -583,6 +599,10 @@ The owner authorized documentation, commit and normal feature-branch push. Broad
 
 ## Stage 5 — Review
 
+M10.2 reviewed the gateway boundary, exact route match, origin validation, credential separation, session expiry, stripped headers, and Render free-plan TLS and restart limitations. Hosted gateway bypass, real TLS, memory and recovery checks remain required.
+
+For PR #9 the owner requested the manual @codex review on December 18. The owner independently verified completion at 19:51:36 IST against `a6a74a9`, with no findings or unresolved findings. The [review receipt](https://github.com/devishree2305/RepoCompass/pull/9#issuecomment-7843112317) is the PR code-review evidence. A separate security review was not executed. This is distinct from the local M9.4 independent review and its recorded remediation.
+
 M9.4 used a fourth, read-only agent with the repository-local `repocompass-review` skill against tracked and untracked changes from `0f357f8`. The initial verdict required changes. High-priority findings were unhandled checked-out PostgreSQL socket errors and a visibility race with a private-capable GitHub token. Remediation added connection error handlers and discard paths, uncached public identity checks before fetching and publication, and the public-only token requirement. Bounded admission query reads and cancellation, explicit loopback binding and the corrected storage-conflict test (409) addressed the remaining findings. Worker tests also cover shutdown during awaited reconciliation and empty claims. Re-review found the corrections ready with caveats for local handoff and flagged one duplicate pool listener, subsequently removed. No live fault injection was performed. Hosted network interruption, actual worker supervision and visibility changes after publication remain operational risks.
 
 
@@ -703,6 +723,10 @@ The independent reviewer reused the repository-local `repocompass-review` skill.
 
 ## Stage 6 — Document
 
+M10.2 reconciled the selected Render strategy and [owner dashboard guide](M10_RENDER_SETUP.md) with the prior M10 plan and runbook.
+
+M10.1 reconciled M9 PR #9 delivery, CI and review across the README, architecture, milestone plan, model record and evidence pack, and linked the source-based [M10 deployment plan](M10_DEPLOYMENT_PLAN.md) to the existing operational runbook.
+
 M9.4 reconciled the README, [architecture](ARCHITECTURE.md), three editable diagram labels and descriptions, [migration order](../db/migrations/README.md), model usage, milestone plan and [operations runbook](DEPLOYMENT.md). The M9.2 owner visual verdict covers that revision. The owner subsequently confirmed visual acceptance of all three M9.4 revisions. Independent screenshot inspection was unavailable. The [M9.3 checklist](M9_3_ACCEPTANCE.md) remains historical evidence.
 
 **M9.4 recovery.** The owner reported that the Codex usage limit interrupted final reconciliation and reporting. The three implementation agents and independent reviewer had already returned results, including follow-up corrections. After the reset, the coordinator verified the branch, HEAD, tracked and untracked changes, migration and caller contracts. All 38 changed source, test and Next configuration files matched the successful isolated build by hash. No agent assignment, application test or build needed repeating. The remaining work covered documentation, consistency checks and the final report. Dedicated database execution was awaiting authorization throughout.
@@ -786,7 +810,9 @@ Consolidated the frontend architecture, offline validation, generated design evi
 
 ## Stage 7 — Ship
 
-M9.3 was delivered at `0f357f8`. M9.4.6 prepares delivery on `feat/m9-release-readiness` after owner local acceptance. The existing CI migration glob includes 0001, 0002 and 0003 in order with restricted role and transactional error handling. Hosted CI, PR and merge remain pending. M10 requires a genuinely runnable free-tier deployment with verified gateway, database TLS, resource headroom, recovery and owner acceptance.
+M9.3 was delivered at `0f357f8`. M9.4.6 committed and pushed `a6a74a9f790405bf0a31bcb14cfae53f72aec10b` on `feat/m9-release-readiness` after owner local acceptance. The owner independently verified [PR #9](https://github.com/devishree2305/RepoCompass/pull/9) contained a populated description before merge, four feature commits, 53 changed files, 2,498 additions and 125 deletions, with both required [CI jobs](https://github.com/devishree2305/RepoCompass/actions/runs/50313145518) passed and the manual [Codex code review](https://github.com/devishree2305/RepoCompass/pull/9#issuecomment-7843112317) complete. The PR merged at 19:55:51 IST on December 18 as `21c1d948b9bbc5fca76fd43fedb38713c56e3fb9`. Post-merge main CI was not visible at the owner's check.
+
+M10.1 fetched origin/main, verified the merge had final feature HEAD as its second parent, independently matched the four commits and PR diff totals through Git and fast-forwarded local main. The new `feat/m10-production-release` branch starts at the synchronized merge commit, with the existing generated `next-env.d.ts` modification preserved. No M10 deployment or Git delivery occurred. M10 requires a genuinely runnable free-tier deployment with verified gateway, database TLS, resource headroom, recovery and owner acceptance.
 
 ### Objective
 
@@ -854,14 +880,14 @@ The owner supplied the completed manual report, timestamped December 17, 2026, 2
 The Git baseline was synchronized to merge commit `0f9b27cdcef52b2b813865ff069c44da600ffa52` from [PR #8](https://github.com/devishree2305/RepoCompass/pull/8). The generated `next-env.d.ts` modification was preserved. Prior browser and computer-use limitations remain in force.
 ### Automation candidates
 
-The GitHub Actions CI foundation is implemented and its first hosted run succeeded. Codex reviewed PRs #1 and #3 (Stage 5). The repository-local review skill was created and validated, then invoked repeatedly, including by review subagents, as recorded in Stage 5. Native Codex automation is configured and manually exercised; its first recurring run remains unverified. Hosted deployment and a runnable release remain pending. Local validation commands and manually executed PostgreSQL integration tests are not CI automation.
+The GitHub Actions CI foundation is implemented and its first hosted run succeeded. Codex reviewed PRs #1 and #3 and the owner independently verified the manually requested PR #9 review (Stage 5). The repository-local review skill was created and validated, then invoked repeatedly, including by review subagents, as recorded in Stage 5. Native Codex automation is configured and manually exercised; its first recurring run remains unverified. Hosted deployment and a runnable release remain pending. Local validation commands and manually executed PostgreSQL integration tests are not CI automation.
 
-## Interim challenge summary through M9.4
+## Interim challenge summary through M10.2
 
 - Delivered capabilities include public repository indexing, bounded static analysis, exploration, dependency mapping, snapshot-pinned Search and grounded Explain with validated source navigation.
 - M9.3 recorded owner PostgreSQL validation and 19 manual browser and citation checks. M9.4 adds restricted writes, shared quota persistence and worker health. Owner migration and PostgreSQL concurrency acceptance passed, along with eight M9.4 browser checks (27 across M9.3–M9.4). Total automated acceptance is 840 tests across 75 files. Runtime task and agent attribution remain unverified.
-- [Stage 4](#stage-4--test) and [Stage 5](#stage-5--review) distinguish offline tests, owner-assisted acceptance and review findings. Prior hosted CI passed. M9.4 hosted CI and broader live model evaluation remain pending.
-- Hosted deployment and a runnable release remain pending. GitHub Actions CI is active. Native Codex automation is configured and its owner-assisted manual review completed; recurring execution remains unverified. Architecture diagrams were refined after initial owner browser rendering and external screenshot review. The owner confirmed final visual acceptance of the M9.2 revision. M9.4 label changes passed structural and text-width checks and received owner visual acceptance.
+- [Stage 4](#stage-4--test) and [Stage 5](#stage-5--review) distinguish offline tests, owner-assisted acceptance and review findings. The owner independently verified successful M9 PR CI and code review. Main is synchronized to the verified merge. Post-merge CI and broader live model evaluation remain pending.
+- M10.1 placement research and M10.2 Render Free packaging and local validation are complete. Hosted deployment and a runnable release remain pending owner approval. GitHub Actions CI is active. Native Codex automation is configured and its owner-assisted manual review completed; recurring execution remains unverified. Architecture diagrams were refined after initial owner browser rendering and external screenshot review. The owner confirmed final visual acceptance of the M9.2 revision. M9.4 label changes passed structural and text-width checks and received owner visual acceptance.
 - Preserve evidence provenance and test retrieval against real questions before expanding deployment. See [model usage](MODEL_USAGE.md) for selection and metadata limits.
 
 Screen-reader acceptance, unreported focus and console warning checks, production acceptance and separately authorized live inference remain open. The owner confirmed Inference APIs Zero Data Retention. The first recurring automation execution is still unverified.

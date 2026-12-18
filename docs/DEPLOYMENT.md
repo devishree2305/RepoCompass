@@ -1,10 +1,12 @@
 # RepoCompass deployment and operations
 
-RepoCompass is designed for a restricted, single-instance pilot on a persistent Node.js host with PostgreSQL. The worker, API handlers and user interface share the application process. This runbook describes the deployment contract and owner acceptance checks. Hosted deployment and its operational acceptance remain pending.
+RepoCompass is designed for a restricted, single-instance pilot on a persistent Node.js host with PostgreSQL. The worker, API handlers and user interface share the application process. This runbook describes the deployment contract and owner acceptance checks. Hosted deployment and its operational acceptance remain pending. The [M10 deployment plan](M10_DEPLOYMENT_PLAN.md) compares researched free-tier candidates, proposes the owner gateway and records placement, cost, acceptance and rollback decisions before provisioning.
+
+For the owner-selected M10.2 time-bounded demonstration use the [Render setup](M10_RENDER_SETUP.md), including the selected free services, dashboard fields, verified TLS requirement, owner login, migrations and backups. Idle suspension is a documented limitation subject to recovery acceptance.
 
 ## Hosting prerequisites
 
-- Run one persistent Next.js Node.js server, continuously available while indexing or analysis work is active. Use a supervised process and a host that supports Node worker threads. Serverless request workers, static exports, scale-to-zero and overlapping application instances are unsuitable for this pilot.
+- Run one persistent Next.js Node.js server, continuously available while indexing or analysis work is active. Use a supervised process and a host that supports Node worker threads. Serverless request workers and static exports remain incompatible. Render idle suspension is acceptable for the bounded demonstration if restart and recovery preserve integrity. Avoid overlapping application instances where possible and verify lock contention recovery.
 - Use a supported Node.js version satisfying `package.json` (22.12.0 or later). The checked-in `.nvmrc` describes the validation baseline. Preserve the repository's lockfile and install with `npm ci`.
 - Retain the project working directory, `.next` production build, runtime packages including TypeScript, and `src/lib/analysis/typescript-parser-worker.cjs` plus `typescript-parser-core.cjs`. The parser worker resolves these assets from `process.cwd()`. A static export or `.next`-only copy is insufficient. Linux production runtime and production-only packaging require deployment smoke verification.
 - Supply a PostgreSQL database reachable from the Node process. Use a direct PostgreSQL connection or a session-preserving connection pooler. Transaction/statement pooling is incompatible with the worker's session advisory lock. The application has one pool of up to five connections, including the worker's dedicated connection.
