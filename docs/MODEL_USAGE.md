@@ -232,6 +232,10 @@ The active model identifier was GPT-6.2 Sol. No reasoning-effort selection or pe
 
 The active model identifier is GPT-6.2 Sol. The owner selected strictly free Render as the deployment candidate. The task used official provider documentation, native Node gateway implementation, mock-upstream regressions, build and operational instructions. Reasoning-effort selection and token usage were not supplied. Historical counts remain unchanged.
 
+### M10.3 production database evidence and delivery — December 19
+
+The owner selected GPT-6.2 Sol / Medium for evidence reconciliation and documentation delivery. Medium is appropriate for comparing the initial provisioning, later hardened permissions, backup and restored catalog against implementation and release constraints. The active model identifier is GPT-6.2 Sol; reasoning-effort and per-task usage metrics are not independently established. Codex used terminal repository inspection, the local RepoCompass review skill, documentation editing, validation and scoped Git delivery. PostgreSQL provisioning, migrations, role checks, backup and restoration were owner-executed. No new application tests, database connections, browser automation or live inference were required for this documentation task. See the [owner evidence](EVIDENCE_PACK.md#m103-owner-provisioning-and-recovery).
+
 ### Owner-supplied runtime extraction — December 14–16
 
 The owner ran a PowerShell metadata-only extraction across local Codex session creation dates, filtering `turn_context` strictly later than 2026-12-14T16:34:41Z. External ChatGPT-assisted analysis counted the supplied output. The first record was 2026-12-14T16:47:43.529Z and the last was 2026-12-16T15:42:48.834Z. All dates and timestamps below are UTC.
