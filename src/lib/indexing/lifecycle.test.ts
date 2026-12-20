@@ -379,8 +379,11 @@ describe("recoverInterruptedRunningJobs", () => {
       kind: "worker_lock_not_held",
     });
     const queryFailure = createMockLock({ held: true, failQuery: true });
-    await expect(recoverInterruptedRunningJobs(queryFailure.session)).resolves.toEqual({
-      kind: "database_failure",
-    });
+    queryFailure.query.mockRejectedValueOnce(Object.assign(new Error("private SQL detail"), { code: "42P01" }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(recoverInterruptedRunningJobs(queryFailure.session)).resolves.toEqual({ kind: "database_failure" });
+      expect(log.mock.calls).toEqual([["RepoCompass worker failure: stage=indexing_recovery reason=schema_mismatch"]]);
+    } finally { log.mockRestore(); }
   });
 });

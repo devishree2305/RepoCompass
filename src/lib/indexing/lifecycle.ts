@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { getPool } from "../db/pool";
+import { classifyStartupFailure, reportStartupFailure } from "../db/startup-diagnostics";
 import { isSafeRelativePosixPath, type RepositoryFileType } from "./file-selection";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -371,10 +372,14 @@ export async function recoverInterruptedRunningJobs(
   let held: boolean;
   try {
     held = await lockSession.assertHeld();
-  } catch {
+  } catch (error) {
+    reportStartupFailure("lock_verification", classifyStartupFailure(error));
     return { kind: "worker_lock_not_held" };
   }
-  if (!held) return { kind: "worker_lock_not_held" };
+  if (!held) {
+    reportStartupFailure("lock_verification", "lock_not_held");
+    return { kind: "worker_lock_not_held" };
+  }
 
   try {
     const result = await lockSession.client.query(
@@ -389,7 +394,8 @@ export async function recoverInterruptedRunningJobs(
       ["worker_interrupted", SAFE_FAILURE_MESSAGES.worker_interrupted],
     );
     return { kind: "recovered", jobsFailed: result.rowCount ?? 0 };
-  } catch {
+  } catch (error) {
+    reportStartupFailure("indexing_recovery", classifyStartupFailure(error));
     return { kind: "database_failure" };
   }
 }

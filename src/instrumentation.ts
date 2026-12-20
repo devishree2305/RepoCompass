@@ -9,9 +9,6 @@ export async function register(): Promise<void> {
     return;
   }
 
-  const { startIndexingWorker } = await import("./lib/indexing/worker");
-  const result = await startIndexingWorker();
-  if (result.kind !== "started") {
-    console.error("RepoCompass indexing worker did not start. Check deployment readiness.");
-  }
+  const { registerIndexingWorker } = await import("./lib/indexing/startup");
+  await registerIndexingWorker();
 }

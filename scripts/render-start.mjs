@@ -23,6 +23,7 @@ const gateway = createGateway(config, privatePort);
 let stopping = false;
 let unhealthySince = Date.now();
 let everReady = false;
+let readinessFailure = "worker_probe_unreachable";
 // Render starts the new instance before stopping the old one. The first
 // process may temporarily lose the advisory-lock race. Restart only after
 // prolonged unhealthy readiness, with a longer window for active jobs.
@@ -32,11 +33,12 @@ const monitor = setInterval(async () => {
   try {
     const response = await fetch(`http://127.0.0.1:${privatePort}/api/health/worker`, { signal: AbortSignal.timeout(3000) });
     ready = response.ok;
+    if (!ready) readinessFailure = response.status === 503 ? "worker_not_ready" : "unexpected_http_status";
     await response.body?.cancel();
-  } catch { /* Readiness unavailable. */ }
+  } catch { readinessFailure = "worker_probe_unreachable"; }
   if (ready) { everReady = true; unhealthySince = Date.now(); }
   else if (Date.now() - unhealthySince > (everReady ? 360000 : 120000)) {
-    console.error("Worker readiness unavailable; restarting service.");
+    console.error(`Worker readiness unavailable; restarting service. phase=${everReady ? "runtime" : "startup"} reason=${readinessFailure}`);
     stop(true);
   }
 }, 5000);

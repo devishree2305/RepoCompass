@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { getPool } from "../db/pool";
+import { classifyStartupFailure, reportStartupFailure, type StartupFailureReason } from "../db/startup-diagnostics";
 import { isSafeRelativePosixPath } from "../indexing/file-selection";
 import type { AcquiredWorkerLockSession } from "../indexing/lifecycle";
 import type { DependencyGraph, GraphResolution } from "./dependency-graph";
@@ -43,7 +44,7 @@ export type AnalysisCoverage = DependencyGraph["coverage"];
 export interface AnalysisBatchResult { filesProcessed: number; filesAnalyzed: number; filesSkipped: number; symbolsInserted: number; referencesInserted: number }
 
 type RunRow = AnalysisRun;
-type TxResult<T> = { ok: true; value: T } | { ok: false; workerLockLost?: boolean };
+type TxResult<T> = { ok: true; value: T } | { ok: false; workerLockLost?: boolean; reason: StartupFailureReason };
 
 export async function createAnalysisRun(input: AnalysisRunInput, options: AnalysisWorkerConnection = {}): Promise<CreateAnalysisRunResult> {
   if (!validRunInput(input)) return { kind: "invalid_input" };
@@ -180,7 +181,10 @@ export async function recoverInterruptedAnalysisRuns(
     }
     return { kind: "recovered", requeued, failed } as const;
   }, workerSession);
-  if (!result.ok) return result.workerLockLost ? { kind: "worker_lock_lost" } : { kind: "database_failure" };
+  if (!result.ok) {
+    reportStartupFailure("analysis_recovery", result.reason);
+    return result.workerLockLost ? { kind: "worker_lock_lost" } : { kind: "database_failure" };
+  }
   return result.value;
 }
 
@@ -476,7 +480,8 @@ async function transact<T>(pool: Pick<Pool, "connect"> | undefined, action: (cli
       catch { discard = true; }
     }
     if (error instanceof AbortResult && !discard) return { ok: true, value: error.value as T };
-    return { ok: false, ...(error instanceof WorkerLockLost ? { workerLockLost: true } : {}) };
+    return { ok: false, reason: error instanceof WorkerLockLost ? "lock_not_held" : classifyStartupFailure(error),
+      ...(error instanceof WorkerLockLost ? { workerLockLost: true } : {}) };
   } finally {
     try {
       if (client && discard) client.release(true);

@@ -56,7 +56,39 @@ test("public reads, owner login, exact mutation authorization, expiry and logout
   assert.equal((await call("/api/repositories", "POST", { origin: "https://evil.test" }, "{}")).status, 403);
   assert.equal((await call("/", "GET", { host: "evil.test" })).status, 403);
   assert.equal((await call("/api/other", "POST", { origin }, "{}")).status, 405);
-  const login = await call("/owner-login", "POST", { origin, "content-type": "application/x-www-form-urlencoded" }, new URLSearchParams({ password }).toString());
+  // Model the public HTTPS request after TLS termination at the edge.
+  // Fetch's navigation Origin algorithm serializes Origin as "null" when the
+  // HTML form's response policy is no-referrer. No real credentials are used.
+  const proxyHeaders = {
+    "x-forwarded-proto": "https",
+    "x-forwarded-host": new URL(origin).host,
+    "sec-fetch-site": "same-origin",
+    "sec-fetch-mode": "navigate",
+  };
+  const form = await call("/owner-login", "GET", proxyHeaders);
+  assert.equal(form.status, 200);
+  assert.equal(form.headers["referrer-policy"], "strict-origin");
+  assert.match(form.headers["content-security-policy"], /form-action 'self'/);
+  const formData = new URLSearchParams({ password }).toString();
+  const formHeaders = { ...proxyHeaders, "content-type": "application/x-www-form-urlencoded" };
+  const nullOrigin = await call("/owner-login", "POST", { ...formHeaders, origin: "null" }, formData);
+  assert.equal(nullOrigin.status, 403);
+  assert.equal(nullOrigin.headers["set-cookie"], undefined);
+  const browserOrigin = form.headers["referrer-policy"] === "no-referrer" ? "null" : origin;
+  for (const denied of [
+    formHeaders,
+    { ...formHeaders, origin: "https://evil.test" },
+    { ...formHeaders, origin, "sec-fetch-site": "cross-site" },
+    { ...formHeaders, origin, host: "evil.test" },
+  ]) {
+    const rejected = await call("/owner-login", "POST", denied, formData);
+    assert.equal(rejected.status, 403);
+    assert.equal(rejected.headers["set-cookie"], undefined);
+  }
+  const badPassword = await call("/owner-login", "POST", { ...formHeaders, origin }, new URLSearchParams({ password: secret() }).toString());
+  assert.equal(badPassword.status, 401);
+  assert.equal(badPassword.headers["set-cookie"], undefined);
+  const login = await call("/owner-login", "POST", { ...formHeaders, origin: browserOrigin }, formData);
   assert.equal(login.status, 303);
   const cookie = login.headers["set-cookie"][0];
   assert.match(cookie, /Secure; HttpOnly; SameSite=Strict/);
@@ -68,9 +100,20 @@ test("public reads, owner login, exact mutation authorization, expiry and logout
   assert.equal(received.at(-1).origin, origin);
   assert.equal((await call("/api/repositories%2f", "POST", owner, "{}")).status, 405);
   assert.equal((await call("/api/repositories", "POST", { ...owner, "sec-fetch-site": "cross-site" }, "{}")).status, 403);
-  assert.equal((await call("/owner-logout", "POST", owner)).status, 303);
+  assert.equal((await call("/owner-logout", "POST", { ...owner, origin: "null" })).status, 403);
+  assert.equal((await call("/owner-logout", "POST", { ...proxyHeaders, ...owner, origin: browserOrigin })).status, 303);
   assert.equal((await call("/api/repositories", "POST", owner, "{}")).status, 401);
   const second = await call("/owner-login", "POST", { origin, "content-type": "application/x-www-form-urlencoded" }, new URLSearchParams({ password }).toString());
+  assert.equal(second.status, 303);
   time += 1800001;
   assert.equal((await call("/api/repositories", "POST", { ...owner, cookie: second.headers["set-cookie"][0].split(";")[0] }, "{}")).status, 401);
+  const invalidForm = new URLSearchParams({ password: secret() }).toString();
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const rejected = await call("/owner-login", "POST", { ...formHeaders, origin }, invalidForm);
+    assert.equal(rejected.status, 401);
+    assert.equal(rejected.headers["set-cookie"], undefined);
+  }
+  const limited = await call("/owner-login", "POST", { ...formHeaders, origin }, formData);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers["set-cookie"], undefined);
 });

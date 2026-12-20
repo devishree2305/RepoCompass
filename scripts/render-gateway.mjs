@@ -109,7 +109,9 @@ export function createGateway(config, upstreamPort, now = Date.now) {
           <input name="password" type="password" required autocomplete="current-password"></label>
           <button type="submit">Sign in</button></form><form method="post" action="/owner-logout">
           <button type="submit">Sign out</button></form><p><a href="/">Return to RepoCompass</a></p></html>`,
-          { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" });
+          // A native form POST under no-referrer sends Origin: null. Keep the
+          // public HTTPS origin for the strict CSRF check without exposing paths.
+          { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "strict-origin", "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" });
       }
       if (url === "/owner-login" && method === "POST") {
         if (!sameOrigin(req)) return reply(res, 403, "Request cannot be verified.");
