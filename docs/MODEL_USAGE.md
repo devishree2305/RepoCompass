@@ -254,6 +254,21 @@ The same session contains M10.4 investigation and delivery turns on December 20 
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-20 / M10.5.2 | Review, Document | Actual local turn_context: `gpt-6-luna` / `low`, 2026-12-20T16:37:02.389Z. No owner selection was supplied. | Low fits bounded documentation review and scoped staging. | Metadata-only extraction, review skill, Git staged inspection and documentation checks. | Reviewed the ten intended files and preserved the unstaged generated file. No commit or deployment authorized. | Continuing RepoCompass session fingerprint `61b7c36a1b8c`, turn fingerprint `88c52263caf8`. [Evidence Pack](EVIDENCE_PACK.md). |
 
+### M10.5.3 delivery and M10.6.1 release review — December 20
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 / M10.5.3 | Ship | Actual local turn_context: `gpt-6-luna` / `low`, 2026-12-20T16:50:10.368Z. | Low fits approved Git-only delivery of a reviewed staged snapshot. | Terminal, Git scope and whitespace checks, commit, normal push and actual remote verification. | Ten documentation files delivered at `8382b992d8339260f66af624ccb2e23a98b0ec45`; local, tracking and remote heads matched. Generated file preserved. | Session fingerprint `61b7c36a1b8c`, turn `3e3864d46062`. |
+| 2026-12-20 / M10.6.1 | Plan, Test, Review, Document | Actual local turn_context: `gpt-6.2-sol` / `high`, 2026-12-20T16:53:16.977Z. Initial interrupted turn: `gpt-6-luna` / `low`, 2026-12-20T16:52:52.201Z. | High fits cross-layer security, database and worker review across the complete release and fresh local validation. | Metadata-only extraction, repository review skill, full branch comparison, source/test inspection, isolated validation and PR preparation. | 830 default tests across 71 files, 3 gateway checks, lint, typecheck and isolated production build passed. See [release review](EVIDENCE_PACK.md#stage-5--review) and [validation](EVIDENCE_PACK.md#stage-4--test). | Same session, active turn `67534d9a780f`, interrupted turn `459388787631`. |
+
+The matched RepoCompass directory, continuing session and UTC task-start timestamps support task attribution. The delivery timestamp precedes its Git commit at 16:50:51Z. The interrupted review turn produced an introductory update only. The completed review uses the subsequent active turn. No owner model selection or token/cost measurements were supplied. These task records follow the aggregate cutoff below.
+
+### M10.6.2 approved release delivery — December 20
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 / M10.6.2 | Review, Document, Ship | Actual local turn_context: `gpt-6-luna` / `low`, 2026-12-20T17:06:06.515Z. | Low fits bounded delivery of the reviewed documentation and PR preparation. | Metadata-only verification, Git staged review, commit, push and GitHub PR checks. | Approved release documentation delivered for review. | Continuing session `61b7c36a1b8c`, turn `3d1335dffc87`. [Evidence Pack](EVIDENCE_PACK.md#stage-7--ship). |
+
 ### Additional runtime extraction — December 16–20
 
 Codex extracted metadata-only turn_context records from all December session creation folders strictly after 2026-12-16T15:42:48.834Z. First record 2026-12-16T16:02:35.786Z, last 2026-12-20T16:26:31.736Z. Counts may include other projects, repeated contexts and automated review; they do not represent unique tasks or invocations.
