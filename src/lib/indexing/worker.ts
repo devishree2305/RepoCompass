@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { createGitHubClient, GitHubApiError } from "../github/client";
 import { parseRepositoryUrl, type ParsedRepositoryUrl } from "../github/repository-url";
 import { getPool } from "../db/pool";
+import { classifyStartupFailure, reportStartupFailure } from "../db/startup-diagnostics";
 import {
   claimNextQueuedIndexingJob,
   completeIndexingJob,
@@ -153,7 +154,8 @@ export function createIndexingWorker(
       if (options.installSignalHandlers !== false) installShutdownHandlers();
       loopPromise = runLoop();
       return { kind: "started", stop };
-    } catch {
+    } catch (error) {
+      reportStartupFailure("worker_initialization", classifyStartupFailure(error));
       await releaseWorkerLock(true);
       return { kind: "database_failure" };
     }
@@ -163,14 +165,19 @@ export function createIndexingWorker(
     if (lockLost || !lockSession) return false;
     if (lockCheckPromise) return lockCheckPromise;
     lockCheckPromise = lockSession.assertHeld()
-      .catch(() => false)
       .then((held) => {
         if (!held) {
+          if (!stopRequested && !lockLost) reportStartupFailure("readiness_lock_check", "lock_not_held");
           markLockLost();
         } else {
           lastLockCheckAt = performance.now();
         }
         return held;
+      })
+      .catch((error) => {
+        if (!stopRequested && !lockLost) reportStartupFailure("readiness_lock_check", classifyStartupFailure(error));
+        markLockLost();
+        return false;
       })
       .finally(() => { lockCheckPromise = undefined; });
     return lockCheckPromise;
@@ -552,7 +559,8 @@ export function startIndexingWorker(): Promise<WorkerStartResult> {
       return result;
     });
     return workerState.__repoCompassIndexingWorkerStart;
-  } catch {
+  } catch (error) {
+    reportStartupFailure("pool_configuration", classifyStartupFailure(error));
     workerState.__repoCompassIndexingWorker = undefined;
     workerState.__repoCompassIndexingWorkerStart = undefined;
     return Promise.resolve({ kind: "database_failure" });

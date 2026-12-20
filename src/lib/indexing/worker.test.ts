@@ -433,6 +433,32 @@ describe("createIndexingWorker", () => {
     expect(mock.client.query.mock.calls.some(([sql]) => String(sql).includes("pg_advisory_unlock"))).toBe(true);
   });
 
+  it("releases the startup lock without claiming work when shutdown interrupts recovery", async () => {
+    const mock = fixture({ jobs: [] });
+    let notifyRecovery!: () => void;
+    let finishRecovery!: () => void;
+    const recoveryStarted = new Promise<void>(resolve => { notifyRecovery = resolve; });
+    const pending = new Promise<void>(resolve => { finishRecovery = resolve; });
+    mock.recover.mockImplementationOnce(async () => {
+      notifyRecovery();
+      await pending;
+      return { kind: "recovered", jobsFailed: 0 };
+    });
+
+    const starting = mock.worker.start();
+    await recoveryStarted;
+    const stopping = mock.worker.stop();
+    expect(mock.worker.isReady()).toBe(false);
+    finishRecovery();
+
+    await expect(starting).resolves.toEqual({ kind: "stopped" });
+    await stopping;
+    expect(mock.claim).not.toHaveBeenCalled();
+    expect(mock.claimAnalysis).not.toHaveBeenCalled();
+    expect(mock.client.query.mock.calls.some(([sql]) => String(sql).includes("pg_advisory_unlock"))).toBe(true);
+    expect(mock.client.release).toHaveBeenCalledOnce();
+  });
+
   it("does not process if startup recovery fails", async () => {
     const mock = fixture();
     mock.recover.mockResolvedValue({ kind: "database_failure" });

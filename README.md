@@ -2,7 +2,18 @@
 
 [![CI](https://github.com/devishree2305/RepoCompass/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/devishree2305/RepoCompass/actions/workflows/ci.yml)
 
-RepoCompass helps developers understand undocumented and unfamiliar software repositories. The application includes a dark, responsive workspace for submitting public GitHub repositories, browsing indexed repositories, viewing repository status, and exploring successful snapshots with a read-only source viewer. The backend provides GitHub ingestion, bounded in-process indexing and analysis workers, and snapshot-pinned repository/file APIs. M6.1–M6.4 provide bounded JavaScript/TypeScript parsing, snapshot-manifest dependency resolution, versioned PostgreSQL persistence, and automatic analysis. M6.5 provides read-only analysis APIs; M6.6 adds a dedicated dependency explorer with an interactive, bounded graph. M6.6 is merged to `main`; its hosted CI passed, while targeted browser retesting of the three review fixes remains outstanding. M6.7's focused analysis hardening review found no release-critical application defect; bounded TypeScript path-alias support remains deferred. Path, Symbol and Source search and evidence-grounded AI explanations are implemented, with validated citation locations and source navigation. Public visitors can explore existing snapshots and run bounded searches. Production submission and Explain require owner authorization. Live Groq also requires consent and durable PostgreSQL quota admission.
+RepoCompass helps developers understand unfamiliar or undocumented public GitHub repositories. It combines a versioned source snapshot with source exploration, JavaScript/TypeScript static analysis, dependency visualization, three-mode search and evidence-grounded AI explanations with source citation navigation. Bounded indexing and analysis workers, snapshot-pinned APIs, owner-only hosted mutations and durable quota accounting support a practical, inspectable demonstration. Analysis coverage is explicit, and unsupported language constructs or path aliases may remain unresolved. Detailed milestone history and prior review limitations are preserved in the linked evidence and implementation records.
+
+## Live demonstration and judge resources
+
+**[Open RepoCompass](https://repocompass-uj6b.onrender.com/)** and explore the existing ShopLedger snapshot. On December 20, independent ChatGPT-assisted verification observed successful indexing (22/22 files), published partial analysis, source and symbol exploration, dependency visualization and all three searches. The owner separately reported successful login, worker startup and a narrower live Explain test following an insufficient-evidence response. The exact generated answer and citations were not supplied.
+
+- [Evaluator demonstration guide](docs/DEMO_GUIDE.md)
+- [Hosted acceptance and remaining gates](docs/M10_HOSTED_ACCEPTANCE.md)
+- [Challenge Evidence Pack](docs/EVIDENCE_PACK.md) and [Model Usage](docs/MODEL_USAGE.md)
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md), [deployment runbook](docs/DEPLOYMENT.md) and [Render configuration](docs/M10_RENDER_SETUP.md)
+
+Public visitors can explore indexed snapshots and search. Repository indexing and live Explain are owner-only. Render Free may suspend when idle or restart, and the database expires after 30 days. JavaScript/TypeScript static analysis has explicit coverage limits. Hosted functional smoke is accepted with operational, security and accessibility gates still open.
 
 ## Architecture
 
@@ -18,7 +29,7 @@ See the [architecture documentation](docs/ARCHITECTURE.md) for ingestion, analys
 ## Run locally
 
 ```powershell
-npm install
+npm ci
 npx next dev --hostname 127.0.0.1
 ```
 
@@ -163,14 +174,16 @@ For M9.3 owner acceptance results, remaining accessibility checks and live evalu
 
 ## Persistent Node.js runtime
 
-Build and start the production server with:
+For a local production-mode check, build and start the Next.js server with:
 
 ```powershell
 npm run build
 npm start
 ```
 
-Deploy this app on a persistent Node.js runtime. The in-process indexing worker must not run in a serverless environment that may terminate the process between requests. It acquires a PostgreSQL advisory lock, recovers interrupted jobs, and then processes queued jobs. Follow the [deployment runbook](docs/DEPLOYMENT.md) for gateway security, database TLS, health probes and recovery. Owner acceptance on December 18 verified PostgreSQL 19.0 migration 0003 on both local databases, 33 integration tests, all three health endpoints, four HTTP checks, eight browser checks and idle-worker restart. Together with 807 default tests, M9.4 records 840 passing tests across 75 files. Hosted acceptance remains pending.
+Deploy this app on a persistent Node.js runtime. The in-process indexing worker must not run in a serverless environment that may terminate the process between requests. It acquires a PostgreSQL advisory lock, recovers interrupted jobs, and then processes queued jobs. Follow the [deployment runbook](docs/DEPLOYMENT.md) for gateway security, database TLS, health probes and recovery. Owner acceptance on December 18 verified PostgreSQL 19.0 migration 0003 on both local databases, 33 integration tests, all three health endpoints, four HTTP checks, eight browser checks and idle-worker restart. Together with 807 default tests, M9.4 records 840 passing tests across 75 files. [PR #9](https://github.com/devishree2305/RepoCompass/pull/9) merged M9 into `main` on December 18 as `21c1d94`; the owner independently verified both [required PR CI jobs](https://github.com/devishree2305/RepoCompass/actions/runs/50313145518) and the completed Codex code review. Post-merge CI was not visible at the owner's check. Hosted functional smoke passed December 20; full operational acceptance remains pending. See the [M10 hosting and acceptance plan](docs/M10_DEPLOYMENT_PLAN.md). M10.2 prepares a strictly free Render demonstration with a native Node gateway and private Next listener. Follow the [owner setup instructions](docs/M10_RENDER_SETUP.md). M10.3 owner-assisted Free Render database provisioning, verified TLS, migrations, least-privilege checks and initial empty-schema backup/restore are accepted. Hosted Linux TLS and role identity, detailed gateway and worker recovery checks, and populated recovery acceptance remain pending. [Database evidence](docs/EVIDENCE_PACK.md#m103-owner-provisioning-and-recovery).
+
+M10.4 corrects two confirmed defects: native owner forms previously sent a null Origin under `no-referrer`, and startup attempted the worker advisory lock only once during deployment overlap. The gateway now preserves the exact HTTPS Origin for its form, and startup retries verified contention within the existing readiness window. The original hosted worker failure's cause remains unconfirmed. Local gateway checks, 161 targeted application regressions, lint, typecheck, production build and isolated startup smoke passed. The owner reported login and startup working after delivery. Detailed hosted security and recovery checks remain pending. The reviewed hosted application revision is `ebbdb21662450e643983fbaa264024f2153cd667`. Documentation delivery at `8382b992d8339260f66af624ccb2e23a98b0ec45` was a separate Git checkpoint. Use `node scripts/render-start.mjs` for the Render production service and follow the [owner acceptance checklist](docs/M10_RENDER_SETUP.md#owner-deployment-checklist). See [M10.4 evidence](docs/EVIDENCE_PACK.md#m104-hosted-gateway-and-worker-incident).
 
 - Set server-only `REPOCOMPASS_PUBLIC_ORIGIN` and `REPOCOMPASS_OWNER_TOKEN` to enable production POSTs. The browser holds no owner key. Use a protected owner client or an authenticated gateway that supplies the bearer only for approved requests. Missing or invalid configuration disables writes. No end-user accounts are required.
 - Production reserves up to two submissions per rolling minute and twelve per day before GitHub. At most two jobs may be queued or running globally and one per repository. Twelve retained attempts, including failures, stop further indexing until owner review. Monitor real storage and GitHub usage. Use only public-read credentials or omit the GitHub token.

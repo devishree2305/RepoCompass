@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import type { AcquiredWorkerLockSession } from "./lifecycle";
+import { classifyStartupFailure, reportStartupFailure } from "../db/startup-diagnostics";
 
 export const INDEXING_WORKER_LOCK_KEY = Object.freeze({
   namespace: 1_381_256_275,
@@ -99,7 +100,9 @@ export async function acquireIndexingWorkerLock(
         },
       },
     };
-  } catch {
+  } catch (error) {
+    reportStartupFailure(client ? "advisory_lock" : "postgres_connection",
+      connectionLost ? "connection_lost" : classifyStartupFailure(error));
     try {
       client?.release(true);
       client?.off("error", handleConnectionError);

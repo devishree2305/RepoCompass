@@ -45,10 +45,28 @@ describe("acquireIndexingWorkerLock", () => {
     expect(mock.client.release).toHaveBeenCalledOnce();
   });
 
+  it("classifies a failed connection without logging driver details", async () => {
+    const mock = fixture();
+    vi.mocked(mock.pool.connect).mockRejectedValueOnce(
+      Object.assign(new Error("private database detail"), { code: "ERR_TLS_CERT_ALTNAME_INVALID" }),
+    );
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(acquireIndexingWorkerLock(mock.pool)).resolves.toEqual({ kind: "database_failure" });
+      expect(log.mock.calls).toEqual([["RepoCompass worker failure: stage=postgres_connection reason=certificate_verification_failed"]]);
+      expect(mock.query).not.toHaveBeenCalled();
+    } finally { log.mockRestore(); }
+  });
+
   it("discards the session if lock acquisition fails", async () => {
     const mock = fixture({ failAt: "pg_try_advisory_lock" });
-    await expect(acquireIndexingWorkerLock(mock.pool)).resolves.toEqual({ kind: "database_failure" });
-    expect(mock.client.release).toHaveBeenCalledWith(true);
+    mock.query.mockRejectedValueOnce(Object.assign(new Error("private error"), { code: "42501" }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(acquireIndexingWorkerLock(mock.pool)).resolves.toEqual({ kind: "database_failure" });
+      expect(mock.client.release).toHaveBeenCalledWith(true);
+      expect(log.mock.calls).toEqual([["RepoCompass worker failure: stage=advisory_lock reason=permission_denied"]]);
+    } finally { log.mockRestore(); }
   });
 
   it("discards rather than returning a session after ownership is lost or unlock fails", async () => {

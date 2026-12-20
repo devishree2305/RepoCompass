@@ -1,10 +1,12 @@
 # RepoCompass deployment and operations
 
-RepoCompass is designed for a restricted, single-instance pilot on a persistent Node.js host with PostgreSQL. The worker, API handlers and user interface share the application process. This runbook describes the deployment contract and owner acceptance checks. Hosted deployment and its operational acceptance remain pending.
+RepoCompass runs the worker, API handlers and user interface in one persistent Next.js process behind a Node gateway. The [M10 deployment plan](M10_DEPLOYMENT_PLAN.md) tracks the single-instance pilot. On December 19, 2026 the owner confirmed the Render PostgreSQL permission commit and a read-only Windows TLS retest. December 20 [hosted functional acceptance](M10_HOSTED_ACCEPTANCE.md) confirmed healthy endpoints and successfully indexed ShopLedger public exploration, graph and search. The owner reported login, worker startup and bounded live Explain working. The reviewed hosted application revision is `ebbdb21662450e643983fbaa264024f2153cd667`. The documentation checkpoint `8382b992d8339260f66af624ccb2e23a98b0ec45` was delivered separately. The active configuration, Linux TLS/role identity and full operational acceptance still require verification.
+
+For the owner-selected M10.2 time-bounded demonstration use the [Render setup](M10_RENDER_SETUP.md), including the selected free services, dashboard fields, verified TLS requirement, owner login, migrations and backups. Idle suspension is a documented limitation subject to recovery acceptance.
 
 ## Hosting prerequisites
 
-- Run one persistent Next.js Node.js server, continuously available while indexing or analysis work is active. Use a supervised process and a host that supports Node worker threads. Serverless request workers, static exports, scale-to-zero and overlapping application instances are unsuitable for this pilot.
+- Run one persistent Next.js Node.js server, continuously available while indexing or analysis work is active. Use a supervised process and a host that supports Node worker threads. Serverless request workers and static exports remain incompatible. Render idle suspension is acceptable for the bounded demonstration if restart and recovery preserve integrity. Avoid overlapping application instances where possible and verify lock contention recovery.
 - Use a supported Node.js version satisfying `package.json` (22.12.0 or later). The checked-in `.nvmrc` describes the validation baseline. Preserve the repository's lockfile and install with `npm ci`.
 - Retain the project working directory, `.next` production build, runtime packages including TypeScript, and `src/lib/analysis/typescript-parser-worker.cjs` plus `typescript-parser-core.cjs`. The parser worker resolves these assets from `process.cwd()`. A static export or `.next`-only copy is insufficient. Linux production runtime and production-only packaging require deployment smoke verification.
 - Supply a PostgreSQL database reachable from the Node process. Use a direct PostgreSQL connection or a session-preserving connection pooler. Transaction/statement pooling is incompatible with the worker's session advisory lock. The application has one pool of up to five connections, including the worker's dedicated connection.
@@ -20,9 +22,9 @@ Use a restricted database application role with privileges on only the required 
 ### Owner access and budgets
 
 - Configure `REPOCOMPASS_PUBLIC_ORIGIN` as the canonical HTTPS origin with no path or trailing slash. Generate `REPOCOMPASS_OWNER_TOKEN` in a protected secret manager from 32 cryptographically random bytes encoded as 43 unpadded base64url characters. Format checks cannot establish randomness. Rotate after suspected exposure, stop writes during rotation and restart with the new secret.
-- Use a restricted owner HTTP client with the exact Origin and direct Host plus `Authorization: Bearer <owner-token>`. For browser use, an independently authenticated HTTPS gateway must strip incoming authorization and identity headers and inject the bearer **only** for authenticated owner POSTs on the two approved routes. Preserve the actual Origin and fetch metadata, protect any gateway session against CSRF and use secure, HttpOnly, SameSite cookies. Never attach this credential to general public traffic or upstream redirects. Redact headers, bodies, query strings and upstream errors from logs.
+- On Render, sign in at `/owner-login` with the separate gateway password. The owner-only form page uses `Referrer-Policy: strict-origin` so same-origin HTTPS form POSTs carry the canonical Origin. `no-referrer` would serialize their Origin as `null`. The gateway continues to reject missing, null, foreign and cross-site origins and to check the direct Host. Other response policies are unchanged. See [Fetch Origin serialization](https://fetch.spec.whatwg.org/#append-a-request-origin-header). The gateway removes caller credentials and injects the server bearer only for authenticated owner POSTs on the two approved routes. It preserves Origin and fetch metadata and sets a Secure, HttpOnly, SameSite=Strict session cookie. Never give the bearer to a browser or public client. Redact headers, bodies, query strings and upstream errors from logs.
 - Without an owner gateway, browser access is read-only. Missing configuration disables mutations (503). Expect 401 for absent or invalid authorization and 403 for failed origin checks. After ten failed comparisons in a local minute window the app responds with 429 to failures. Valid credentials still work. Enforce real brute-force and read traffic limits at ingress. For local development alone, omit both settings and explicitly opt in with `REPOCOMPASS_ALLOW_LOCAL_MUTATIONS=true` and `npx next dev --hostname 127.0.0.1`. Never proxy or expose that port. HTTP headers cannot prove network locality.
-- Production admission allows 2 submissions/minute and 12/24 hours before GitHub, 2 active jobs globally, 1 per repository and 12 retained attempts including failures. Stop at capacity for owner review. No automatic snapshot eviction. Allow headroom for 240 MiB nominal selected source plus PostgreSQL overhead, analysis, WAL, backups, parser memory and up to 1,000 blob requests per attempt. Verify actual free-tier storage, RAM, uptime, bandwidth and connection allowances before M10.
+- Production admission allows 2 submissions/minute and 12/24 hours before GitHub, 2 active jobs globally, 1 per repository and 12 retained attempts including failures. Stop at capacity for owner review. No automatic snapshot eviction. Allow headroom for 240 MiB nominal selected source plus PostgreSQL overhead, analysis, WAL, backups, parser memory and up to 1,000 blob requests per attempt. Verify actual free-tier storage, RAM, uptime, bandwidth and connection allowances before admitting hosted work.
 - For live generation, the owner must inspect the correct Groq organization’s data controls for **Inference APIs**, verify the effective Zero Data Retention setting and record date, scope and decision without account identifiers or screenshots of secrets. Consult [Groq data controls](https://console.groq.com/docs/your-data). Leave disabled if unavailable or uncertain. Only after approval set `REPOCOMPASS_EXPLANATIONS_PROVIDER=groq`, `REPOCOMPASS_GROQ_FREE_TIER=1` and server-only `GROQ_API_KEY`. Unset `REPOCOMPASS_EXPLANATIONS_FAKE`. The application cannot verify plan or retention settings.
 - Share a single PostgreSQL primary and ledger across callers. Live admission permits 5 requests and 7,600 estimated units/minute, 50 and 190,000/24 hours. Failed dispatches stay charged. After restoring older data or changing databases, keep outbound dispatch and submissions disabled for a full 24 hours after the last possible attempt unless complete accounting is verified.
 
@@ -40,17 +42,59 @@ psql "service=repocompass_migrate" -v ON_ERROR_STOP=1 --single-transaction -f db
 
 Apply each migration once. If the deployment already has migrations 0001 and 0002, apply only the reviewed migration 0003. Grant the runtime role required application privileges, including SELECT, INSERT and DELETE on `public.admission_events`. Restrict schema creation and DDL to the migration role. Verify deployed schema and privileges using the approved migration procedure. Deployment migrations are separate from the isolated `repocompass_test` acceptance process.
 
-## Build and start
+### Windows verified TLS and database recovery
 
-The deployment operator should build from the accepted revision and dependency lockfile in a clean workspace. It is unnecessary to expose production secrets during the build. Apply reviewed database migrations before the application process starts. Mount the server runtime environment at startup.
+The owner confirmed Render Free PostgreSQL 17.12 in Singapore and applied migrations 0001–0003 with exit 0 each, verifying the eight tables and 31 indexes. Windows psql 19.0 could not resolve Render's internal hostname. The external hostname resolved, but certificate validation with `sslrootcert=system` failed. The owner combined official Let's Encrypt [ISRG Root X1 and X2 certificates](https://letsencrypt.org/certificates/) into a protected CA bundle outside the repository. Use a protected libpq service profile with the full external hostname, `sslmode=verify-full` and `sslrootcert=<LOCAL_CA_BUNDLE>`, entering the password interactively. TLS 1.3 and server-side SSL were verified; the later Windows Node check used default Node trust. Hosted Linux remains unverified.
 
-```sh
-npm ci
-npm run build
-npx next start --hostname 127.0.0.1 --port 3000
+The owner confirmed an initial empty-schema CUSTOM backup on December 18 and a fresh isolated restore on December 19. All eight tables, 31 indexes, eight validated foreign keys, one sequence and zero data rows matched; the sequence retained last_value 1 and is_called true. The archive omitted ownership and ACLs. Recreate and verify grants separately during disaster recovery and test a populated backup with snapshots and ledger continuity. See [owner evidence](EVIDENCE_PACK.md#m103-owner-provisioning-and-recovery).
+
+### Runtime database privileges
+
+The December 18 provisioning evidence names `repocompass_runtime`; the December 19 hardening evidence names `repocompass_app`. Confirm the actual role identity and matrix before configuring the hosted service. The later owner report verified this effective matrix for `repocompass_app` on Render PostgreSQL 17.12 after committing the removal of eight excess table privileges. Keep migration ownership separate. Require LOGIN, NOINHERIT, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS and no memberships. Verify CONNECT, default TEMPORARY through PUBLIC, USAGE on schema `public` and USAGE on `public.admission_events_id_seq`. Deny database and schema CREATE and all table TRUNCATE. Check effective privileges through PUBLIC as well as direct grants.
+
+| Table in public | SELECT | INSERT | UPDATE | DELETE |
+| --- | --- | --- | --- | --- |
+| `repositories` | Yes | Yes | Yes | No |
+| `indexing_jobs` | Yes | Yes | Yes | No |
+| `repository_files` | Yes | Yes | Only `is_entry_point` | No |
+| `analysis_runs` | Yes | Yes | Yes | No |
+| `analysis_file_results` | Yes | Yes | No | Yes |
+| `analysis_symbols` | Yes | Yes | No | No |
+| `analysis_references` | Yes | Yes | No | No |
+| `admission_events` | Yes | Yes | No | Yes |
+
+[Analysis persistence](../src/lib/analysis/persistence.ts) uses `FOR KEY SHARE OF target` when resolving internal imports. [PostgreSQL 17](https://www.postgresql.org/docs/17/sql-select.html) requires UPDATE on at least one column of the locked table. The flag grant permits a real flag change and leaves existing source, path and hash protected. INSERT still accepts new rows. On retry, deletion of file results cascades to symbols and references through [migration 0002](../db/migrations/0002_create_analysis_tables.sql). [Admission](../src/lib/db/admission.ts) inserts with the identity sequence and deletes expired reservations. Both DELETE grants apply to whole tables. Application predicates limit which rows are removed. A dedicated session must retain permission to acquire and release the worker advisory lock.
+
+For a **fresh, separately approved database only**, after migrations 0001–0003 and review of PUBLIC defaults, the migration owner can provision the role below. Substitute the approved database identifier and set the password privately with interactive `\password repocompass_app`. Do not replay this on the committed Render target. Grants alone cannot remove pre-existing access.
+
+```sql
+CREATE ROLE repocompass_app LOGIN NOINHERIT NOSUPERUSER NOCREATEDB
+  NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT CONNECT ON DATABASE "<DATABASE_NAME>" TO repocompass_app;
+GRANT USAGE ON SCHEMA public TO repocompass_app;
+GRANT SELECT, INSERT, UPDATE ON public.repositories, public.indexing_jobs,
+  public.analysis_runs TO repocompass_app;
+GRANT SELECT, INSERT ON public.repository_files, public.analysis_symbols,
+  public.analysis_references TO repocompass_app;
+GRANT UPDATE (is_entry_point) ON TABLE public.repository_files TO repocompass_app;
+GRANT SELECT, INSERT, DELETE ON public.analysis_file_results,
+  public.admission_events TO repocompass_app;
+GRANT USAGE ON SEQUENCE public.admission_events_id_seq TO repocompass_app;
 ```
 
-This example assumes a same-host reverse proxy. If the platform supplies a port, pass its `PORT` in the runtime process environment or configure the Next CLI accordingly. Bind a private upstream interface reachable only by the trusted gateway if loopback is unavailable, and prevent direct public access to the Node listener. Do not expose a development server. Verify that the production build includes the required parser worker assets and the process starts from the project working directory.
+Verify the resulting matrix before use. Keep destructive probes and the integration suite confined to isolated fixtures. The [PostgreSQL 17.6 record](evidence/m10-postgresql-acceptance.md) contains 29 positive observations and 20 expected denials. The production retest verified authentication, TLS, identity and zero-row reads only.
+
+## Build and start
+
+Use the [Render release settings](M10_RENDER_SETUP.md) and a clean checkout with the lockfile. The build requires no database credentials. Restrict build access to trusted code and avoid printing environment values. Verify migration state before starting.
+
+```sh
+npm ci --include=dev && npm run build
+node scripts/render-start.mjs
+```
+
+Use the first line as the build command and the second as the start command. The [launcher](../scripts/render-start.mjs) checks assets and configuration, starts private Next on loopback and serves the gateway on Render's port. Direct `next start` or `npm start` bypasses these checks and the gateway. Never publish the private port.
 
 Run the approved acceptance checks before opening pilot access. Never enable provider generation simply to establish basic deployment health.
 
@@ -64,9 +108,21 @@ Run the approved acceptance checks before opening pilot access. Never enable pro
 
 All three probes return generic JSON with `Cache-Control: no-store`. They do not fetch GitHub or invoke a model. The worker endpoint reads in-process readiness and issues no SQL of its own. In production it requires a successful lock observation within ten seconds and a worker that has not begun shutting down or lost ownership. It is deliberately conservative if the worker's database connection is blocked. These health responses are independent checks. A successful liveness or database check alone cannot establish that indexing work will run.
 
-For rollout, require all three endpoints healthy. If instrumentation cannot start the worker, the application may still serve reads and will log a generic startup failure. Verify runtime environment, migration state, reachability and the absence of another lock-owning process. If the worker loses its lock, it cancels active work and stops claiming; readiness becomes unavailable. Correct the cause and restart the supervised application. Do not assume automatic lock reacquisition. Use a readiness policy with a grace window for transient SQL delays and separate application liveness from dependency failures to avoid immediate restart loops.
+For rollout, require all three endpoints healthy. The worker claims a dedicated PostgreSQL connection, acquires the session advisory lock, verifies ownership, recovers interrupted indexing and analysis, and begins lock observation before readiness can become healthy. During overlapping deployment, Next registration schedules bounded retries only on confirmed lock contention (at most 20 retries, five seconds after each unsuccessful attempt). The launcher retains its 120-second startup and 360-second runtime unready limits. SIGINT/SIGTERM cancel pending contention retries and stop any in-flight initialization. Lock-gated recovery can finish before releasing the session, without starting new claims. Initial database failures retain the supervised restart path. If an active worker loses its lock, it cancels active work and stops claiming; readiness becomes unavailable until supervised recovery. No runtime lock stealing or unverified recovery is permitted.
 
-Drain external writes before stopping the process. The worker has shutdown handlers that stop new claims and drain active jobs subject to job deadlines (indexing five minutes, analysis one minute). Platform shutdown deadlines can terminate the process earlier. Allow sufficient termination grace where possible and test the actual platform's signal handling, including a production `next start` stop. After a forced termination, the advisory lock is released with the lost PostgreSQL session and the next lock owner recovers interrupted jobs/runs according to the existing worker rules. A previous successful snapshot remains readable; do not delete retained snapshots as a recovery action. Verify recovery on the actual host before release.
+The deployment logs report fixed startup stage and reason categories. The original hosted worker failure did not identify its failing stage. Use the revised diagnostics during the authorized hosted retest. Never capture driver error text, connection details, tokens, request headers or database credentials.
+
+| Log category | Check |
+| --- | --- |
+| `pool_configuration`, `postgres_connection` | Required runtime URL, correct external hostname and allowlist, trusted CA, database identity and restricted login. `certificate_verification_failed` or `tls_unavailable` requires correcting the verified TLS connection. `connection_timeout` or `network_unavailable` requires checking connectivity and service availability. |
+| `advisory_lock`, `lock_verification` | Direct/session-preserving connection, one worker lock owner, and expected function privileges. A waiting message identifies contention before bounded retry. |
+| `indexing_recovery`, `analysis_recovery` | Check expected migrations and effective runtime privileges. `permission_denied` or `schema_mismatch` requires comparing with the reviewed matrix and migration record. Analysis recovery remains best-effort except on lock loss. |
+| `worker_initialization`, `readiness_lock_check` | Check previous stage, lock loss, connection stability and resource use. |
+| Launcher `phase=startup` or `phase=runtime` | `worker_not_ready`, `unexpected_http_status` or `worker_probe_unreachable` reports why supervision restarted the service. |
+
+A successful independent database health query establishes connectivity at the time queried. It does not establish that the dedicated worker obtained its lock or completed recovery. Keep all privileged and TLS checks intact while diagnosing failures.
+
+Drain external writes before stopping the process. The worker has shutdown handlers that stop new claims and drain active jobs subject to job deadlines (indexing five minutes, analysis one minute). Platform shutdown deadlines can terminate the process earlier. The Render launcher sends SIGTERM to Next and escalates after 25 seconds. Next.js also handles termination and can exit after its HTTP cleanup before a longer worker job drains. Treat the full active-job drain as unverified and require controlled recovery acceptance; stop new submissions and wait for idle before routine rollout. Allow sufficient termination grace where possible and test the actual platform's signal handling, including termination through the Render launcher. After a forced termination, the advisory lock is released with the lost PostgreSQL session and the next lock owner recovers interrupted jobs/runs according to the existing worker rules. A previous successful snapshot remains readable; do not delete retained snapshots as a recovery action. Verify recovery on the actual host before release.
 
 ## Public read safety and operational acceptance
 

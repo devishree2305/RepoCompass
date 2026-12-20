@@ -222,6 +222,70 @@ The owner reported a Codex usage-limit interruption and retained GPT-6.3 Astra /
 
 M9.4.6 final reconciliation and branch delivery used owner-selected GPT-6.2 Sol / Medium for bounded documentation updates, CI migration compatibility inspection, diff review and Git delivery. The active model identifier is GPT-6.2 Sol. Reasoning effort and exact historical per-agent runtime attribution remain unverified. The task carries forward 807 default tests, incorporates 33 owner-executed PostgreSQL tests and records the owner operational acceptance. Historical aggregates remain unchanged.
 
+The owner subsequently supplied GitHub connector verification of PR #9, both required CI jobs, manual @codex review at 19:51:36 IST on December 18 against `a6a74a9` with no findings, and merge at 19:55:51 IST. The PR review is code-review evidence, with no separate security review reported. Exact runtime model and effort of that review remain unverified. See [PR #9](https://github.com/devishree2305/RepoCompass/pull/9).
+
+### M10.1 merge reconciliation and deployment planning — December 18
+
+The active model identifier was GPT-6.2 Sol. No reasoning-effort selection or per-task usage measurements were supplied for this checkpoint. The task combined Git synchronization and evidence reconciliation with implementation inspection, official web research, cost and hosting compatibility analysis and ordered release acceptance planning. No model/effort attribution was inferred from prior milestones. The previously reported aggregate counts remain unchanged. See the [deployment plan](M10_DEPLOYMENT_PLAN.md).
+
+### M10.2 zero-cost demonstration preparation — December 18
+
+The active model identifier is GPT-6.2 Sol. The owner selected strictly free Render as the deployment candidate. The task used official provider documentation, native Node gateway implementation, mock-upstream regressions, build and operational instructions. Reasoning-effort selection and token usage were not supplied. Historical counts remain unchanged.
+
+### M10.3 production database evidence and delivery — December 19
+
+The owner selected GPT-6.2 Sol / Medium for evidence reconciliation and documentation delivery. Medium is appropriate for comparing the initial provisioning, later hardened permissions, backup and restored catalog against implementation and release constraints. The active model identifier was GPT-6.2 Sol. M10.5 later recovered the matching local runtime record `gpt-6.2-sol` / `medium` at 2026-12-19T15:33:09.955Z for this delivery. Per-task usage metrics remain unavailable. Codex used terminal repository inspection, the local RepoCompass review skill, documentation editing, validation and scoped Git delivery. PostgreSQL provisioning, migrations, role checks, backup and restoration were owner-executed. No new application tests, database connections, browser automation or live inference were required for this documentation task. See the [owner evidence](EVIDENCE_PACK.md#m103-owner-provisioning-and-recovery).
+
+### M10.4 hosted incident investigation — December 20
+
+The active model identifier was GPT-6.2 Sol. M10.5 later verified the investigation and delivery turn records as `gpt-6.2-sol` / `high` at 2026-12-20T15:11:12.339Z and 2026-12-20T15:34:37.102Z respectively. No usage measurements were supplied. Codex inspected the gateway, instrumentation and database worker paths, consulted the Fetch standard and Render documentation, obtained the public login response headers using a credential-free HTTP GET, reproduced the form problem locally and added focused corrections and regression tests. Actual owner login and Render worker behavior were supplied by the owner. For authorized delivery on December 20, Codex invoked the local `repocompass-review` skill, reviewed the complete changes, added two focused shutdown tests, repeated the affected tests and TypeScript checks, reconciled the documentation, and prepared scoped Git delivery. The earlier production build and smoke evidence was reused because runtime sources remained unchanged. No additional model or reasoning-effort selection was supplied. No production credentials, database sessions or provider calls were used. See the [M10.4 incident evidence](EVIDENCE_PACK.md#m104-hosted-gateway-and-worker-incident).
+
+### M10.5 hosted acceptance and challenge audit — December 20
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 / M10.5 | Understand, Plan, Test, Review, Document | Actual local turn_context: `gpt-6.2-sol` / `medium`, 2026-12-20T16:26:31.736Z. Owner selection and saved configuration were not supplied or assumed. | Medium fits bounded cross-document reconciliation, evidence/metadata verification and release preparation without application changes. | Terminal inspection, metadata-only extraction, review skill, documentation and consistency checks. | Reconciled supplied ChatGPT-assisted and owner hosted evidence, judge guide and pending release gates. Historical tests reused. | Continuing RepoCompass session, matching directory and task start; SHA-256-derived session fingerprint `61b7c36a1b8c`, turn fingerprint `3943161081ad`. [Hosted acceptance](M10_HOSTED_ACCEPTANCE.md), [Evidence Pack](EVIDENCE_PACK.md). |
+
+The same session contains M10.4 investigation and delivery turns on December 20 at 15:11:12.339Z and 15:34:37.102Z, both `gpt-6.2-sol` / `high`, aligned with the observed investigation and delivery test timestamps. M10.3 database evidence delivery on December 19 at 15:33:09.955Z records `gpt-6.2-sol` / `medium`, aligned with the subsequent commit. Earlier M10 records remain individually unattributed where task association is unclear. This supersedes effort gaps only for these matched turns.
+
+### M10.5.2 staged review — December 20
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 / M10.5.2 | Review, Document | Actual local turn_context: `gpt-6-luna` / `low`, 2026-12-20T16:37:02.389Z. No owner selection was supplied. | Low fits bounded documentation review and scoped staging. | Metadata-only extraction, review skill, Git staged inspection and documentation checks. | Reviewed the ten intended files and preserved the unstaged generated file. No commit or deployment authorized. | Continuing RepoCompass session fingerprint `61b7c36a1b8c`, turn fingerprint `88c52263caf8`. [Evidence Pack](EVIDENCE_PACK.md). |
+
+### M10.5.3 delivery and M10.6.1 release review — December 20
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 / M10.5.3 | Ship | Actual local turn_context: `gpt-6-luna` / `low`, 2026-12-20T16:50:10.368Z. | Low fits approved Git-only delivery of a reviewed staged snapshot. | Terminal, Git scope and whitespace checks, commit, normal push and actual remote verification. | Ten documentation files delivered at `8382b992d8339260f66af624ccb2e23a98b0ec45`; local, tracking and remote heads matched. Generated file preserved. | Session fingerprint `61b7c36a1b8c`, turn `3e3864d46062`. |
+| 2026-12-20 / M10.6.1 | Plan, Test, Review, Document | Actual local turn_context: `gpt-6.2-sol` / `high`, 2026-12-20T16:53:16.977Z. Initial interrupted turn: `gpt-6-luna` / `low`, 2026-12-20T16:52:52.201Z. | High fits cross-layer security, database and worker review across the complete release and fresh local validation. | Metadata-only extraction, repository review skill, full branch comparison, source/test inspection, isolated validation and PR preparation. | 830 default tests across 71 files, 3 gateway checks, lint, typecheck and isolated production build passed. See [release review](EVIDENCE_PACK.md#stage-5--review) and [validation](EVIDENCE_PACK.md#stage-4--test). | Same session, active turn `67534d9a780f`, interrupted turn `459388787631`. |
+
+The matched RepoCompass directory, continuing session and UTC task-start timestamps support task attribution. The delivery timestamp precedes its Git commit at 16:50:51Z. The interrupted review turn produced an introductory update only. The completed review uses the subsequent active turn. No owner model selection or token/cost measurements were supplied. These task records follow the aggregate cutoff below.
+
+### M10.6.2 approved release delivery — December 20
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 / M10.6.2 | Review, Document, Ship | Actual local turn_context: `gpt-6-luna` / `low`, 2026-12-20T17:06:06.515Z. | Low fits bounded delivery of the reviewed documentation and PR preparation. | Metadata-only verification, Git staged review, commit, push and GitHub PR checks. | Approved release documentation delivered for review. | Continuing session `61b7c36a1b8c`, turn `3d1335dffc87`. [Evidence Pack](EVIDENCE_PACK.md#stage-7--ship). |
+
+### Additional runtime extraction — December 16–20
+
+Codex extracted metadata-only turn_context records from all December session creation folders strictly after 2026-12-16T15:42:48.834Z. First record 2026-12-16T16:02:35.786Z, last 2026-12-20T16:26:31.736Z. Counts may include other projects, repeated contexts and automated review; they do not represent unique tasks or invocations.
+
+| Runtime model | Effort | Records |
+| --- | --- | --- |
+| gpt-6-luna | low | 7 |
+| gpt-6.1-terra | low | 1 |
+| gpt-6.1-terra | medium | 19 |
+| gpt-6.2-sol | medium | 9 |
+| gpt-6.2-sol | high | 19 |
+| gpt-6.3-astra | high | 10 |
+| codex-auto-review | low | 157 |
+| Total | | 222 |
+
+The 65 non-auto-review records and 157 auto-review records are separate from the earlier window. No task-specific attribution, token use or cost is inferred from aggregate counts.
+
 ### Owner-supplied runtime extraction — December 14–16
 
 The owner ran a PowerShell metadata-only extraction across local Codex session creation dates, filtering `turn_context` strictly later than 2026-12-14T16:34:41Z. External ChatGPT-assisted analysis counted the supplied output. The first record was 2026-12-14T16:47:43.529Z and the last was 2026-12-16T15:42:48.834Z. All dates and timestamps below are UTC.

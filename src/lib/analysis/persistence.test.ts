@@ -220,6 +220,21 @@ describe("analysis persistence", () => {
     expect(db.calls.find((call) => call.sql.includes("INSERT INTO analysis_runs"))?.sql).toContain("ON CONFLICT (snapshot_id, pipeline_version, parser_version) DO NOTHING");
   });
 
+  it("reports a sanitized analysis recovery permission failure and rolls back", async () => {
+    const db = fakeDb(sql => {
+      if (sql === "ROLLBACK") return { rows: [], rowCount: 0 };
+      throw Object.assign(new Error("private database detail"), { code: "42501" });
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(recoverInterruptedAnalysisRuns({ client: db.client, assertHeld: async () => true }))
+        .resolves.toEqual({ kind: "database_failure" });
+      expect(log.mock.calls).toEqual([["RepoCompass worker failure: stage=analysis_recovery reason=permission_denied"]]);
+      expect(db.calls.map(call => call.sql)).toContain("ROLLBACK");
+      expect(db.client.release).not.toHaveBeenCalled();
+    } finally { log.mockRestore(); }
+  });
+
   it("requeues interrupted attempts below the bound and terminally fails exhausted attempts", async () => {
     const db = fakeDb((sql) => {
       if (sql.includes("SELECT id, attempt_count")) return { rows: [{ id: runId, attemptCount: 1, status: "running" }, { id: randomUUID(), attemptCount: 3, status: "running" }] };
