@@ -1,6 +1,6 @@
 # RepoCompass deployment and operations
 
-RepoCompass runs the worker, API handlers and user interface in one persistent Next.js process behind a Node gateway. The [M10 deployment plan](M10_DEPLOYMENT_PLAN.md) tracks the single-instance pilot. On December 19, 2026 the owner confirmed the Render PostgreSQL permission commit and a read-only Windows TLS retest. The web service's active configuration, Linux connectivity and operational acceptance still require verification.
+RepoCompass runs the worker, API handlers and user interface in one persistent Next.js process behind a Node gateway. The [M10 deployment plan](M10_DEPLOYMENT_PLAN.md) tracks the single-instance pilot. On December 19, 2026 the owner confirmed the Render PostgreSQL permission commit and a read-only Windows TLS retest. December 20 [hosted functional acceptance](M10_HOSTED_ACCEPTANCE.md) confirmed healthy endpoints and successfully indexed ShopLedger public exploration, graph and search. The owner reported login, worker startup and bounded live Explain working. The active configuration, Linux TLS/role identity and full operational acceptance still require verification.
 
 For the owner-selected M10.2 time-bounded demonstration use the [Render setup](M10_RENDER_SETUP.md), including the selected free services, dashboard fields, verified TLS requirement, owner login, migrations and backups. Idle suspension is a documented limitation subject to recovery acceptance.
 
