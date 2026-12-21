@@ -269,6 +269,18 @@ The matched RepoCompass directory, continuing session and UTC task-start timesta
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-20 / M10.6.2 | Review, Document, Ship | Actual local turn_context: `gpt-6-luna` / `low`, 2026-12-20T17:06:06.515Z. | Low fits bounded delivery of the reviewed documentation and PR preparation. | Metadata-only verification, Git staged review, commit, push and GitHub PR checks. | Approved release documentation delivered for review. | Continuing session `61b7c36a1b8c`, turn `3d1335dffc87`. [Evidence Pack](EVIDENCE_PACK.md#stage-7--ship). |
 
+### M10.6.3 post-merge evidence — December 20
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 / M10.6.3 | Review, Document, Ship | Actual local turn_context: `gpt-6-luna` / `low`, 2026-12-20T17:15:40.682Z. | Low fits bounded post-merge evidence reconciliation. | Metadata-only extraction, repository review skill, Git fast-forward and GitHub CI/review inspection. | Verified merge and both successful CI runs; prepared documentation for approval. | Session `61b7c36a1b8c`, turn `02b173ef0249`. [PR #10](https://github.com/devishree2305/RepoCompass/pull/10), [post-merge CI](https://github.com/devishree2305/RepoCompass/actions/runs/50654895047). |
+
+### M10.6.4 competition documentation delivery — December 21
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-21 / M10.6.4 | Plan, Review, Document, Ship | Actual local turn_context: `gpt-6-luna` / `low`, 2026-12-21T15:38:23.161Z. | Low fits bounded documentation delivery and GitHub review coordination. | Metadata-only extraction, Git scope review, Markdown validation and GitHub PR workflow. | Prepared stable competition submission evidence; M11 and M12 remain future enhancements. | Continuing session `61b7c36a1b8c`, turn `0761ffec76fc`. [Evidence Pack](EVIDENCE_PACK.md#stage-7--ship). |
+
 ### Additional runtime extraction — December 16–20
 
 Codex extracted metadata-only turn_context records from all December session creation folders strictly after 2026-12-16T15:42:48.834Z. First record 2026-12-16T16:02:35.786Z, last 2026-12-20T16:26:31.736Z. Counts may include other projects, repeated contexts and automated review; they do not represent unique tasks or invocations.
