@@ -45,10 +45,13 @@ Public reads need no owner credentials. Indexing and live generations require th
 | Detailed keyboard, responsive and screen-reader verification | Pending or limited to previously documented local observations |
 | First recurring scheduled automation execution | Pending; manual run is recorded separately |
 | Broader AI quality and verified hosted citation navigation | Pending |
-| Final PR review, CI, release and competition submission | Pending |
+| PR review and CI | PR #10 merged; quality and PostgreSQL integration passed on PR and main |
+| Final release and competition submission | Pending |
 
 Render Free's documented web allowance is 512 MB RAM, 0.1 CPU and 750 included workspace running hours/month, with idle suspension after 15 minutes, approximately one-minute wake-up and ephemeral web storage. No hosted memory/CPU measurements were supplied; Free PostgreSQL has 1 GB storage, 30-day expiry and no managed backups. Maintain the zero-cost policy and protected off-host backups. See [deployment runbook](DEPLOYMENT.md) and [Render setup](M10_RENDER_SETUP.md) for resource allowances and controlled acceptance. Use the reviewed application revision for demonstration and avoid unapproved mutations or provider calls.
 
 ## Assessment
 
-The December 20 evidence establishes a working public hosted demonstration of indexing, read-only source exploration, partial static analysis, graph and search. Owner reports establish operational login and a bounded live explanation test. It does not establish complete hosted security, resilience, accessibility, performance or semantic AI quality acceptance. The release and final submission require M10.6 owner approval.
+The owner selected the stable M10 release for competition submission. M11 Logic Explorer and M12 Java and Spring Boot support are future enhancements.
+
+The December 20 evidence establishes a working public hosted demonstration of indexing, read-only source exploration, partial static analysis, graph and search. Owner reports establish operational login and a bounded live explanation test. It does not establish complete hosted security, resilience, accessibility, performance or semantic AI quality acceptance. PR #10 subsequently merged at `fdf1bf88c1b3358000a600337609c43e68d5771d`. Both quality and PostgreSQL integration passed in [PR CI](https://github.com/devishree2305/RepoCompass/actions/runs/50654610644) and [post-merge CI](https://github.com/devishree2305/RepoCompass/actions/runs/50654895047). The hosted application revision reviewed here remains `ebbdb21662450e643983fbaa264024f2153cd667`. Full operational acceptance and final submission remain pending.
