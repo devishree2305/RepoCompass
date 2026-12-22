@@ -203,7 +203,7 @@ The owner confirmed successful live retests of both PostgreSQL questions on Dece
 
 ## M10 deployment and release — hosted functional demonstration accepted, full operational acceptance pending
 
-The owner selected the stable M10 release for competition submission. M11 Logic Explorer and M12 Java and Spring Boot support remain future enhancements.
+At the V1 submission checkpoint the owner selected the stable M10 release and deferred M11 Logic Explorer and M12 Java and Spring Boot support. V1 was subsequently submitted, and the owner approved the bounded V2 roadmap below.
 
 The [M10 deployment and acceptance plan](M10_DEPLOYMENT_PLAN.md) defines the ordered gates and rollback steps. M10.1 synchronized main to the M9 merge and created `feat/m10-production-release`. Official-provider research identifies Northflank Sandbox as a conditional managed candidate, Oracle Always Free as a conditional VM alternative and a supervised owner-hosted or reproducible local release as fallback. M10.2 supersedes the preliminary placement preference: the owner selected Render Free web and PostgreSQL, with Supabase Free database fallback. Idle suspension is accepted for a bounded demonstration subject to recovery and integrity verification.
 
@@ -212,3 +212,19 @@ The [M10 deployment and acceptance plan](M10_DEPLOYMENT_PLAN.md) defines the ord
 - **M10.4 — Hosted deployment and security in progress.** The owner reported Render startup with working application/database health, failed owner login and unavailable worker readiness. Local changes correct the confirmed form referrer-policy defect and one-shot lock contention, with sanitized startup diagnostics. Local validation passed, including 161 targeted application tests across 13 files, separate gateway checks and the isolated build/startup smoke. The owner approved feature-branch delivery. Delivered at `ebbdb21662450e643983fbaa264024f2153cd667`; owner subsequently confirmed hosted login and worker startup working. The original failure cause and detailed hosted negative controls remain unverified. Follow the [owner checklist](M10_RENDER_SETUP.md#owner-deployment-checklist) with the approved correction revision. Verify Linux TLS and role, one worker lock, three health endpoints, private listener, authenticated gateway and denial of anonymous writes.
 - **M10.5 — Hosted functional smoke accepted; documentation delivered.** December 20 independent ChatGPT-assisted verification observed all three health checks, successful ShopLedger indexing (22/22), published partial analysis, source, symbols, graph and three searches. Owner confirmed a narrower Explain after broad insufficient evidence. [Acceptance](M10_HOSTED_ACCEPTANCE.md) and [judge guide](DEMO_GUIDE.md) record exact results and remaining security, TLS, quota, recovery, capacity, accessibility, citation and quality checks. M10.5.3 delivered the ten approved documentation files at `8382b992d8339260f66af624ccb2e23a98b0ec45` with matching remote head. The reviewed hosted application revision remains `ebbdb21662450e643983fbaa264024f2153cd667`.
 - **M10.6 — Release review and submission.** M10.6.1 reviewed the complete release comparison (four commits, 30 files), passed 830 default tests across 71 files, 3 gateway checks, lint, typecheck and the isolated production build, and prepared the PR. [PR CI](https://github.com/devishree2305/RepoCompass/actions/runs/50654610644) and [post-merge CI](https://github.com/devishree2305/RepoCompass/actions/runs/50654895047) passed quality and PostgreSQL integration. [PR #10](https://github.com/devishree2305/RepoCompass/pull/10) merged as `fdf1bf88c1b3358000a600337609c43e68d5771d`. Codex review on the final head reported no findings. Full operational acceptance remains open. See [review and test evidence](EVIDENCE_PACK.md#stage-5--review). Obtain owner approval for final release, record reproducible release and demo evidence, audit the lifecycle and package the final submission. Retain first recurring automation verification and any unresolved accessibility checks.
+
+
+## V2 follow-up — M11.0 foundation and architecture review
+
+The owner confirmed the V1 challenge submission at `22719fa98859339b723a3a86eeb5f5b5995b736e` and approved a further submission target on December 29, 2026. V2 uses the existing `release/v2` through reviewed feature branches. The [foundation plan](M11_V2_FOUNDATION_PLAN.md) defines the detailed contract, acceptance gates and fallback scope.
+
+- Dec 22 / M11: language-neutral function CFG and bounded JS/TS extraction.
+- Dec 23 / M12: conditional Java parser and Spring evidence feasibility.
+- Dec 24 / M13: isolated additive persistence, worker and scoped read APIs.
+- Dec 25 / M14: interactive Logic Explorer and source navigation.
+- Dec 26 / M15: bounded evidence-based cross-file calls and optional Spring chain.
+- Dec 27 / M16: hardening and V1 regression/CI.
+- Dec 28 / M17: owner-assisted isolated demo acceptance.
+- Dec 29 / M18: final evidence and review for the V2 submission candidate.
+
+Critical path is a verified end-to-end JS/TS Logic Explorer; Java/Spring and wider tracing may be deferred if their gates fail. Production configuration, V1 application behavior and submitted historical evidence remain protected. M11.0 is planning and workflow bootstrap only.

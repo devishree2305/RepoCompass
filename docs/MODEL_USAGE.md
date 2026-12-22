@@ -281,6 +281,20 @@ The matched RepoCompass directory, continuing session and UTC task-start timesta
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-21 / M10.6.4 | Plan, Review, Document, Ship | Actual local turn_context: `gpt-6-luna` / `low`, 2026-12-21T15:38:23.161Z. | Low fits bounded documentation delivery and GitHub review coordination. | Metadata-only extraction, Git scope review, Markdown validation and GitHub PR workflow. | Prepared stable competition submission evidence; M11 and M12 remain future enhancements. | Continuing session `61b7c36a1b8c`, turn `0761ffec76fc`. [Evidence Pack](EVIDENCE_PACK.md#stage-7--ship). |
 
+### M11.0 V2 foundation and architecture review — December 21
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-21 / M11.0 | Understand, Plan, Test, Review, Document, Automate | Actual local turn_context: `gpt-6.2-sol` / `high`, 2026-12-21T16:31:16.722Z. | High fits cross-layer CFG, language parsing, schema and release-boundary planning. | Metadata-only extraction, Git branch/tag verification, source and test inspection, official web documentation, repository review skill, scoped workflow and documentation edits, V1 regression test. | Proposed V2 contract and M11–M18 roadmap. Verified existing release/v2 and created feature branch. No extraction, migration, production or delivery operation beyond local branch creation. 830/830 default V1 tests passed. Workflow YAML 1.2, exact semantic filter delta, Markdown and Git whitespace checks passed. | Continuing session `61b7c36a1b8c`, turn `ec2792125c85`. [V2 plan](M11_V2_FOUNDATION_PLAN.md), [Evidence Pack](EVIDENCE_PACK.md). |
+
+The V1 final PDF task used the verified `gpt-6.2-sol` / `high` record at 2026-12-21T15:46:07.638Z (same session, turn `7ad8d64a50ca`). The external submission artifact remains separate from the repository. Its measured usage was a cutoff-specific local extraction, not final billing. The owner confirmed V1 was submitted. No owner-selected model or effort was supplied for M11.0; task runtime was verified directly.
+
+### M11.0.1 V2 foundation delivery — December 22
+
+| Date / milestone | Lifecycle stage | Model and reasoning effort; source | Task complexity and selection justification | Codex capabilities used | Outcome and validation | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-22 / M11.0.1 | Review, Document, Ship, Automate | Actual local turn_context: `gpt-6.2-sol` / `medium`, 2026-12-22T16:58:42.531Z. | Medium fits scoped delivery, baseline/tag checks and bootstrap CI verification. | Metadata-only extraction, Git staged review, annotated tag delivery and GitHub PR/CI coordination. | Owner-approved V1 tag verified; reviewed V2 foundation prepared for bootstrap PR. | Continuing session `61b7c36a1b8c`, turn `1a08d5b2f779`. [V2 plan](M11_V2_FOUNDATION_PLAN.md). |
+
 ### Additional runtime extraction — December 16–20
 
 Codex extracted metadata-only turn_context records from all December session creation folders strictly after 2026-12-16T15:42:48.834Z. First record 2026-12-16T16:02:35.786Z, last 2026-12-20T16:26:31.736Z. Counts may include other projects, repeated contexts and automated review; they do not represent unique tasks or invocations.
