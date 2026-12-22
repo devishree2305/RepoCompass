@@ -4,7 +4,11 @@
 
 RepoCompass helps developers understand undocumented and unfamiliar software repositories. The first release is a one-month MVP for public GitHub repositories, starting with JavaScript and TypeScript.
 
-## Approved MVP scope
+## V1 baseline and V2 development
+
+The owner submitted the stable V1 MVP at `22719fa98859339b723a3a86eeb5f5b5995b736e`. Preserve V1 implementation, evidence and production deployment. V2 development targets the owner-created `release/v2` branch through scoped feature branches and reviewed pull requests with passing CI. Never commit directly to `main` or `release/v2`. A further challenge submission is targeted for December 29, 2026, subject to verified acceptance.
+
+## Approved V1 MVP scope
 
 Prioritize:
 
@@ -15,7 +19,15 @@ Prioritize:
 - Search and visible indexing progress.
 - File and module explanations grounded in indexed repository evidence.
 
-Keep later capabilities—execution-flow tracing, architecture diagram generation, characterization-test assistance, and bug investigation—out of the MVP unless the product scope is explicitly revised.
+V1 excluded execution-flow tracing, architecture diagram generation, characterization-test assistance and bug investigation. The owner explicitly approved the following bounded V2 scope.
+
+## Approved V2 scope
+
+- Language-neutral function-level static control-flow graphs and an interactive Logic Explorer for indexed JavaScript/TypeScript.
+- Evidence-based, bounded cross-file call candidates with explicit unresolved and ambiguous paths.
+- Conditional Java syntax parsing and Spring Boot controller-to-service-to-repository tracing for supported static patterns.
+
+Maintain immutable successful snapshot and versioned analysis boundaries. Preserve V1 Search, Explain, indexing and graph contracts. Analyze source as untrusted text and never execute repository code, dependencies or build commands. Report unsupported syntax, resource limits and uncertain dispatch explicitly. Runtime execution tracing, full semantic/type analysis, arbitrary framework and DI resolution, test generation and bug investigation remain deferred. Scope, sequencing and acceptance gates are in [M11 V2 foundation plan](docs/M11_V2_FOUNDATION_PLAN.md). Production migration, deployment and provider changes require separate owner authorization.
 
 ## Approved technology and architecture decisions
 
