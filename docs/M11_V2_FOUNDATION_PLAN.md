@@ -106,6 +106,14 @@ Bootstrap sequence after owner approval:
 - Existing V1 unit baseline: 830/830 default tests across 71 files in 25.75 seconds, with database/provider variables removed from the process. No integration database, live provider or production build was run.
 - Offline YAML 1.2 parser 2.8.3 validated both workflow documents. Parsed-object comparison proved the only semantic difference is the addition of release/v2 to both branch filters. The parser was extracted from the npm cache outside the repository. No project dependencies changed.
 - Review findings: high-risk V2 compatibility boundaries are the JS/TS-only parser contract and SQL checks, version recommendation coupling, native/WASM asset and memory behavior, and call-resolution ambiguity. The separate logic pipeline, bounded fixtures and explicit unsupported states address these proposed risks. No release-blocking V1 defect was confirmed in the inspected scope.
-- Document and Git whitespace checks passed. Actual bootstrap PR CI and branch protection remain pending owner approval.
+- Document and Git whitespace checks passed. Bootstrap PR CI and branch protection were pending at the M11.0 planning checkpoint.
 
-M11.0 does not implement the proposed CFG contract, dependencies, migration, API or UI. It does not create a tag, PR, branch-protection rule, deployment or database resources.
+M11.0 did not implement the proposed CFG contract, dependencies, migration, API or UI during planning.
+
+### Bootstrap acceptance — December 22
+
+M11.0.2 independently verified [PR #12](https://github.com/devishree2305/RepoCompass/pull/12) at `6330b5095b25b30acbcb2f4f867f07b23c8349eb` targeting release/v2, [PR CI #36](https://github.com/devishree2305/RepoCompass/actions/runs/51117250397) passing both jobs, and [Codex review](https://github.com/devishree2305/RepoCompass/pull/12#issuecomment-7959933526) completed on that head with no findings or unresolved threads. No separate security review was performed. Codex verified the active exact-branch ruleset and marked the PR ready. The owner subsequently merged it. M11.1 fetched and independently verified `origin/release/v2` at `5505f56b38b8cd2e68e0792160f6194832a994e7` and [push CI #37](https://github.com/devishree2305/RepoCompass/actions/runs/51124178959) successful for both jobs. Remote main and the peeled V1 tag still resolve to the submitted V1 SHA.
+
+The [release/v2 ruleset](https://github.com/devishree2305/RepoCompass/rules/30136913) is active and requires a PR, both named checks and an up-to-date branch. Force pushes and deletion are restricted. Required approving-review count is zero and conversation resolution is optional. This PR had no unresolved threads. Bypass actors could not be verified through the public API.
+
+M11.1 proceeds from the verified merge on a scoped feature branch.
