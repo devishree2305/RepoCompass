@@ -6,7 +6,7 @@ import {
 } from "./contracts";
 import { edgeId, functionId, graphId, nodeId } from "./identity";
 import { LogicSourceIndex } from "./source-ranges";
-import { validateLogicFileUsage, validateLogicResult, validateLogicRunUsage } from "./validation";
+import { validateLogicFileIdentity, validateLogicFileUsage, validateLogicResult, validateLogicRunUsage } from "./validation";
 
 const source = "function f() { x(); return; }";
 const ranges = new LogicSourceIndex(source);
@@ -120,6 +120,27 @@ describe("exact UTF-16 ranges", () => {
     expect(() => index.validate({ ...index.range(0, 1), end: { offset: 1, line: 2, column: 1 } })).toThrow("invalid_source_coordinates");
     expect(() => new LogicSourceIndex("\ud800")).toThrow("invalid_or_oversized_source");
     expect(new LogicSourceIndex("").range(0, 0).end).toEqual({ offset: 0, line: 1, column: 1 });
+  });
+});
+
+describe("standalone file identity boundary", () => {
+  it("accepts the exact hash of an empty source and rejects a mismatched hash", () => {
+    const file = fixture().file;
+    const empty = { ...file, contentSha256: createHash("sha256").update("").digest("hex") };
+    expect(() => validateLogicFileIdentity(empty, "")).not.toThrow();
+    expect(() => validateLogicFileIdentity(file, "")).toThrow("source_hash_mismatch");
+  });
+
+  it.each([["malformed UTF-16", "\ud800"], ["oversized UTF-8", "é".repeat(LOGIC_LIMITS.sourceBytesPerFile / 2 + 1)]])(
+    "rejects %s before hashing", (_name, invalid) => {
+      expect(() => validateLogicFileIdentity(fixture().file, invalid)).toThrow("invalid_or_oversized_source");
+    });
+
+  it("still rejects invalid relative paths, schema versions and unexpected identity properties", () => {
+    const { file } = fixture();
+    expect(() => validateLogicFileIdentity({ ...file, relativePath: "../f.ts" }, source)).toThrow("invalid_relative_path");
+    expect(() => validateLogicFileIdentity({ ...file, schemaVersion: "unknown" }, source)).toThrow("unsupported_version_or_language");
+    expect(() => validateLogicFileIdentity({ ...file, extra: true }, source)).toThrow("invalid_shape");
   });
 });
 

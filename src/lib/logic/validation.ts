@@ -48,7 +48,10 @@ function hash(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
-function validateFile(value: unknown, source: string): asserts value is LogicFileIdentity {
+export function validateLogicFileIdentity(value: unknown, source: string): asserts value is LogicFileIdentity {
+  requireValid(typeof source === "string" && source.length <= LOGIC_LIMITS.sourceBytesPerFile &&
+    source.isWellFormed() && Buffer.byteLength(source, "utf8") <= LOGIC_LIMITS.sourceBytesPerFile,
+  "invalid_or_oversized_source");
   shape(value, ["repositoryId", "snapshotId", "logicRunId", "fileId", "relativePath",
     "contentSha256", "language", "schemaVersion", "extractorVersion"]);
   for (const key of ["repositoryId", "snapshotId", "logicRunId", "fileId", "extractorVersion"]) {
@@ -243,7 +246,7 @@ function validateGraph(value: unknown, definitionId: string, body: LogicRange, s
 export function validateLogicResult(value: unknown, sourceText: string): LogicFunctionResult {
   const source = new LogicSourceIndex(sourceText);
   shape(value, ["file", "definition", "coverage", "reasons", "graph"]);
-  validateFile(value.file, sourceText);
+  validateLogicFileIdentity(value.file, sourceText);
   const definition = validateDefinition(value.definition, value.file, source);
   requireValid(member(value.coverage, ["complete", "partial", "unsupported"]), "invalid_coverage");
   boundedArray(value.reasons, LOGIC_REASONS.length);
