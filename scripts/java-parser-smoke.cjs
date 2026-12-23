@@ -1,0 +1,83 @@
+"use strict";
+/* eslint-disable @typescript-eslint/no-require-imports -- Production-layout Node smoke script. */
+
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+const required = [
+  "src/lib/logic/java-parser-core.cjs", "src/lib/logic/java-parser-limits.cjs", "src/lib/logic/java-parser-client.cjs", "src/lib/logic/java-parser-worker.cjs",
+  "node_modules/web-tree-sitter/package.json", "node_modules/web-tree-sitter/LICENSE", "node_modules/web-tree-sitter/web-tree-sitter.cjs",
+  "node_modules/web-tree-sitter/web-tree-sitter.wasm", "node_modules/tree-sitter-java/package.json",
+  "node_modules/tree-sitter-java/LICENSE", "node_modules/tree-sitter-java/tree-sitter-java.wasm",
+];
+const traces = readdirSync(path.join(root, ".next", "server"), { recursive: true })
+  .filter(name => name.endsWith(".nft.json"));
+const matchedTrace = traces.find(name => {
+  const trace = path.join(root, ".next", "server", name);
+  const paths = new Set(JSON.parse(readFileSync(trace, "utf8")).files.map(file => path.resolve(path.dirname(trace), file)));
+  return required.every(file => paths.has(path.resolve(root, file)));
+});
+assert(matchedTrace, "No built server trace contains every required Java parser artifact");
+
+// Mirror the trusted paths relative to the application root used by `next start`.
+// The isolated copy contains only these traced Java files and the build marker;
+// Node cannot fall back to the project's development node_modules.
+const layout = mkdtempSync(path.join(tmpdir(), "repocompass-java-built-"));
+const probe = String.raw`
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const {parseJavaRaw} = require('./src/lib/logic/java-parser-client.cjs');
+assert(require.resolve('web-tree-sitter').startsWith(path.join(process.cwd(),'node_modules')+path.sep));
+const source = '\uFEFF// é😀\r\npackage demo;\r\nclass A { int f(int n){return n;} }';
+(async()=>{
+  const result = await parseJavaRaw(source);
+  if(process.argv[1] !== 'ok') {
+    assert.equal(result.reason,'parser_unavailable');
+    assert.deepEqual(result.declarations,[]);
+    return;
+  }
+  assert.equal(result.reason,null);
+  const method = result.declarations.find(item=>item.kind==='method');
+  assert.equal(source.slice(...method.name),'f');
+  assert.equal(source.slice(...method.body),'{return n;}');
+  assert.equal(source.slice(...method.parameters),'(int n)');
+  console.log(JSON.stringify({node:process.version,platform:process.platform,method:method.span,body:method.body,visits:result.astNodesVisited}));
+})().catch(error=>{console.error(error); process.exitCode=1;});
+`;
+function run(mode) {
+  const env = process.platform === "win32" ? { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP } : {};
+  const result = spawnSync(process.execPath, ["-e", probe, mode], { cwd: layout, env, encoding: "utf8", timeout: 15_000 });
+  assert.equal(result.status, 0, result.stderr || String(result.error));
+  if (result.stdout) process.stdout.write(result.stdout);
+}
+try {
+  for (const relative of [...required, ".next/BUILD_ID"]) {
+    const target = path.join(layout, relative);
+    mkdirSync(path.dirname(target), { recursive: true });
+    copyFileSync(path.join(root, relative), target);
+  }
+  run("ok");
+  const grammar = path.join(layout, "node_modules/tree-sitter-java/tree-sitter-java.wasm");
+  writeFileSync(grammar, Buffer.from("invalid WASM"));
+  run("corrupt grammar");
+  rmSync(grammar);
+  run("missing grammar");
+  copyFileSync(path.join(root, "node_modules/tree-sitter-java/tree-sitter-java.wasm"), grammar);
+  const runtime = path.join(layout, "node_modules/web-tree-sitter/web-tree-sitter.wasm");
+  writeFileSync(runtime, Buffer.from("invalid WASM"));
+  run("corrupt runtime");
+  rmSync(runtime);
+  run("missing runtime");
+  copyFileSync(path.join(root, "node_modules/web-tree-sitter/web-tree-sitter.wasm"),
+    path.join(layout, "node_modules/web-tree-sitter/web-tree-sitter.wasm"));
+  run("ok");
+  console.log(`Java worker production-layout smoke passed (${matchedTrace}; success, missing/corrupt grammar and runtime, recovery).`);
+} finally {
+  assert.equal(path.dirname(path.resolve(layout)), path.resolve(tmpdir()));
+  assert(path.basename(layout).startsWith("repocompass-java-built-"));
+  rmSync(layout, { recursive: true, force: true });
+}
