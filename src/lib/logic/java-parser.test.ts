@@ -77,6 +77,14 @@ describe("Java syntax adapter (real worker)", () => {
     expect(method.range.start).toEqual(new LogicSourceIndex(source).position(source.indexOf("int f")));
   });
 
+  it("rejects lone CR in line comments that could hide Java declarations, preserving the original range", async () => {
+    const source = "class A { // é😀\rvoid f(){}\n}";
+    const result = await parseJavaSyntax(identity(source), source);
+    expect(result).toMatchObject({ coverage: "unsupported", reason: "unsupported_syntax", declarations: [] });
+    expect(result.diagnostics).toEqual([{ code: "unsupported_syntax",
+      range: new LogicSourceIndex(source).range(source.indexOf("\r"), source.indexOf("\r") + 1) }]);
+  });
+
   it("returns bounded source-backed missing/error diagnostics instead of recovered declarations", async () => {
     const source = "class A { int f( { return 1; }";
     const result = await parseJavaSyntax(identity(source), source);

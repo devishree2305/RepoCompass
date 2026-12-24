@@ -100,6 +100,16 @@ function extractJavaTree(tree, source, cancellation = () => null) {
             span: sourceSpan(node, source, true) }, diagnostics, JAVA_LIMITS.diagnostics);
         }
       } else {
+        // This grammar includes CR in line comments, while Java ends a comment at lone CR.
+        // A CR immediately followed by LF is safe even when the comment span excludes LF.
+        if (node.type === "line_comment") {
+          const commentWithNext = source.slice(node.startIndex, node.endIndex + 1);
+          const loneCr = /\r(?!\n)/.exec(commentWithNext);
+          if (loneCr && node.startIndex + loneCr.index < node.endIndex) {
+            const offset = node.startIndex + loneCr.index;
+            return reasonResult("unsupported_syntax", visited, [{ code: "unsupported_syntax", span: [offset, offset + 1] }]);
+          }
+        }
         if (unsupported.has(node.type) || (node.type === "class_body" && node.parent?.type === "object_creation_expression")) {
           return reasonResult("unsupported_syntax", visited, [{ code: "unsupported_syntax", span: sourceSpan(node, source) }]);
         }
