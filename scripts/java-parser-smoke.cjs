@@ -34,8 +34,9 @@ const {parseJavaRaw} = require('./src/lib/logic/java-parser-client.cjs');
 assert(require.resolve('web-tree-sitter').startsWith(path.join(process.cwd(),'node_modules')+path.sep));
 const source = '\uFEFF// é😀\r\npackage demo;\r\nclass A { int f(int n){return n;} }';
 (async()=>{
-  const result = await parseJavaRaw(source);
-  if(process.argv[1] !== 'ok') {
+  const mode = process.argv[1];
+  const result = await parseJavaRaw(source, mode === 'cfg' ? {mode:'cfg'} : {});
+  if(mode !== 'ok' && mode !== 'cfg') {
     assert.equal(result.reason,'parser_unavailable');
     assert.deepEqual(result.declarations,[]);
     return;
@@ -45,6 +46,12 @@ const source = '\uFEFF// é😀\r\npackage demo;\r\nclass A { int f(int n){retur
   assert.equal(source.slice(...method.name),'f');
   assert.equal(source.slice(...method.body),'{return n;}');
   assert.equal(source.slice(...method.parameters),'(int n)');
+  if (mode === 'cfg') {
+    assert.deepEqual(method.graph.nodes.map(n=>n.kind), ['entry','normal_exit','exceptional_exit','return']);
+    assert.deepEqual(method.graph.edges,[{kind:'next',from:0,to:3},{kind:'return',from:3,to:1}]);
+    assert.equal(source.slice(...method.graph.nodes[3].span),'return n;');
+    console.log('Java CFG worker topology passed from traced production layout.');
+  }
   console.log(JSON.stringify({node:process.version,platform:process.platform,method:method.span,body:method.body,visits:result.astNodesVisited}));
 })().catch(error=>{console.error(error); process.exitCode=1;});
 `;
@@ -61,6 +68,7 @@ try {
     copyFileSync(path.join(root, relative), target);
   }
   run("ok");
+  run("cfg");
   const grammar = path.join(layout, "node_modules/tree-sitter-java/tree-sitter-java.wasm");
   writeFileSync(grammar, Buffer.from("invalid WASM"));
   run("corrupt grammar");
@@ -75,6 +83,7 @@ try {
   copyFileSync(path.join(root, "node_modules/web-tree-sitter/web-tree-sitter.wasm"),
     path.join(layout, "node_modules/web-tree-sitter/web-tree-sitter.wasm"));
   run("ok");
+  run("cfg");
   console.log(`Java worker production-layout smoke passed (${matchedTrace}; success, missing/corrupt grammar and runtime, recovery).`);
 } finally {
   assert.equal(path.dirname(path.resolve(layout)), path.resolve(tmpdir()));

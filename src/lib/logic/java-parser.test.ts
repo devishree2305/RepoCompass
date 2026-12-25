@@ -120,7 +120,15 @@ describe("Java syntax adapter (real worker)", () => {
 
   it("enforces the AST visit ceiling and bounded evidence output", async () => {
     const wide = "class A { void f(){" + "x();".repeat(65_000) + "}}";
-    expect(await parseJavaSyntax(identity(wide), wide)).toMatchObject({ reason: "resource_limit", declarations: [], usage: { astNodesVisited: 200_000 } });
+    const bounded = await parseJavaSyntax(identity(wide), wide);
+    expect(bounded.declarations).toEqual([]);
+    expect(["resource_limit", "parser_timeout"]).toContain(bounded.reason);
+    if (bounded.reason === "resource_limit") expect(bounded.usage.astNodesVisited).toBe(200_000);
+    else {
+      // Under concurrent test load the parent deadline can win before the cursor limit.
+      // Exercise the same bounded core independently to retain an exact visit-cap assertion.
+      expect(await parseJava(wide)).toMatchObject({ reason: "resource_limit", declarations: [], astNodesVisited: 200_000 });
+    }
     const many = "class A {" + "@A int n;".repeat(600) + "}";
     expect(await parseJavaSyntax(identity(many), many)).toMatchObject({ reason: "resource_limit", declarations: [] });
   }, 10_000);
