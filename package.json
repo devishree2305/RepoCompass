@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.mts",
+    "test:java:built": "node scripts/java-parser-smoke.cjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -23,7 +24,9 @@
     "prism-react-renderer": "^2.4.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typescript": "5.9.3"
+    "tree-sitter-java": "0.23.5",
+    "typescript": "5.9.3",
+    "web-tree-sitter": "0.27.3"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

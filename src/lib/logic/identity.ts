@@ -34,3 +34,8 @@ export function nodeId(graphKey: string, node: Pick<LogicNode, "kind" | "ordinal
 export function edgeId(graphKey: string, edge: Omit<LogicEdge, "id">): string {
   return logicalId("repocompass.logic.edge", [graphKey, edge.kind, String(edge.ordinal), edge.from, edge.to]);
 }
+
+export function springEvidenceId(file: LogicFileIdentity, kind: string, range: LogicRange, discriminator: LogicRange | null = null): string {
+  return logicalId("repocompass.logic.spring-evidence", [file.schemaVersion, file.extractorVersion, file.language,
+    file.repositoryId, file.snapshotId, file.relativePath, file.contentSha256, kind, ...offsets(range), ...offsets(discriminator)]);
+}

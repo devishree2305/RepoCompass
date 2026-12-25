@@ -50,6 +50,9 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
         run: npm run build
 
+      - name: Java WASM production asset smoke
+        run: npm run test:java:built
+
   postgres-integration:
     name: PostgreSQL integration tests
     runs-on: ubuntu-24.04
