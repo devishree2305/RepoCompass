@@ -49,6 +49,18 @@ describe("Java syntax adapter (real worker)", () => {
     expect(different.declarations.filter(x => x.definition).map(x => x.definition?.id)).not.toEqual(ids);
   });
 
+  it("binds validated syntax identity before awaiting the worker", async () => {
+    const source = "class A { int f(){return 1;} }";
+    const file = identity(source);
+    const pending = parseJavaSyntax(file, source);
+    file.snapshotId = "mutated";
+    file.extractorVersion = "mutated";
+    const result = await pending;
+    const expected = await parseJavaSyntax(identity(source), source);
+    expect(result.reason).toBeNull();
+    expect(result.declarations).toEqual(expected.declarations);
+  });
+
   it.each(["\n", "\r\n", "\r"])("retains exact BOM, Unicode and newline %j ranges", async newline => {
     // A line comment is deliberately used only for LF and CRLF; Java line terminators differ from LogicSourceIndex.
     const comment = newline.includes("\n") ? "// é😀" : "/* é😀 */";

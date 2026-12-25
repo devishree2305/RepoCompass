@@ -144,12 +144,13 @@ export async function parseJavaSyntax(file: LogicFileIdentity, source: string,
   if (file.language !== "java" || !/\.java$/i.test(file.relativePath) || file.extractorVersion !== JAVA_SYNTAX_EXTRACTOR_VERSION) {
     throw new Error("unsupported_extractor_input");
   }
+  const scopedFile = { ...file };
   let raw: unknown;
   const remaining = timeout - (performance.now() - started);
   if (remaining <= 0) return rejected("parser_timeout");
   try { raw = await parseJavaRaw(source, { signal: options.signal, timeoutMs: remaining }); }
   catch { return rejected("parser_unavailable"); }
-  const result = normalizeJavaSyntaxResult(raw, file, source, Math.ceil(performance.now() - started));
+  const result = normalizeJavaSyntaxResult(raw, scopedFile, source, Math.ceil(performance.now() - started));
   result.usage.elapsedMs = Math.ceil(performance.now() - started);
   const stopped = options.signal?.aborted ? "parser_cancelled" : performance.now() - started >= timeout ? "parser_timeout" : null;
   if (stopped && (result.declarations.length || result.diagnostics.length || result.reason === null)) {
