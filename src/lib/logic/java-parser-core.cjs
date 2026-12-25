@@ -6,6 +6,7 @@ const { readFileSync, statSync } = require("node:fs");
 const { join, resolve } = require("node:path");
 
 const { JAVA_LIMITS, JAVA_ABI } = require("./java-parser-limits.cjs");
+const { springRecords } = require("./java-spring-core.cjs");
 const root = resolve(__dirname, "../../..");
 const ASSETS = Object.freeze({
   runtime: ["web-tree-sitter", "web-tree-sitter.wasm", 212756,
@@ -309,6 +310,7 @@ function callableGraph(node, body, source, check) {
 /** Iterative traversal over a single owned tree. Never retain parser nodes in results. */
 function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax") {
   const cfg = mode === "cfg";
+  const spring = mode === "spring";
   let visited = 0;
   let functions = 0;
   let depth = 0;
@@ -316,6 +318,8 @@ function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax
   const declarations = [];
   const diagnostics = [];
   const coverageReasons = new Set();
+  const evidence = [];
+  const springCalls = new Map();
   let excludedDepth = null;
   const malformed = tree.rootNode.hasError;
   const check = (extraDepth = 0) => {
@@ -361,7 +365,7 @@ function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax
           }
         }
         const anonymous = node.type === "class_body" && node.parent?.type === "object_creation_expression";
-        if (cfg && excludedDepth === null && (anonymous || node.type === "lambda_expression")) {
+        if ((cfg || spring) && excludedDepth === null && (anonymous || node.type === "lambda_expression")) {
           excludedDepth = depth;
           coverageReasons.add("unsupported_syntax");
         }
@@ -370,7 +374,19 @@ function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax
         }
         const kind = types.get(node.type);
         const callable = kind === "method" || kind === "constructor";
-        if (kind && excludedDepth === null && (!cfg || callable)) {
+        if (spring && excludedDepth === null) {
+          // Nested named types require lexical type-name shadowing analysis. Defer the file.
+          if ((kind === "class" || kind === "interface") && node.parent?.type !== "program") {
+            return reasonResult("unsupported_syntax", visited, [{ code: "unsupported_syntax", span: sourceSpan(node, source) }]);
+          }
+          springRecords(node, { check, field, child, span: n => sourceSpan(n, source),
+            emit: record => {
+              if (evidence.length + declarations.length >= JAVA_LIMITS.records) throw new Stop("resource_limit");
+              reserve(record, evidence, JAVA_LIMITS.records);
+            }, calls: springCalls,
+            stop: (reason = "resource_limit") => { throw new Stop(reason); } });
+        }
+        if (kind && excludedDepth === null && (!cfg || callable) && (!spring || kind !== "parameter" && kind !== "annotation")) {
           if (callable && ++functions > JAVA_LIMITS.functions) throw new Stop("resource_limit");
           let name = kind === "package" || kind === "import" ? child(node, ["scoped_identifier", "identifier"]) : field(node, "name");
           if (node.type === "spread_parameter") {
@@ -386,6 +402,7 @@ function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax
             body: body ? sourceSpan(body, source) : null,
             parameters: parameters ? sourceSpan(parameters, source) : null };
           const result = cfg ? { ...declaration, ...callableGraph(node, body, source, check) } : declaration;
+          if (spring && evidence.length + declarations.length >= JAVA_LIMITS.records) throw new Stop("resource_limit");
           reserve(result, declarations, JAVA_LIMITS.records);
         }
         // Trivia is never emitted; a line_comment may end between CR and LF.
@@ -395,7 +412,7 @@ function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax
         if (!cursor.gotoParent()) {
           if (malformed) return reasonResult("syntax_error", visited, diagnostics);
           return { reason: null, declarations, diagnostics, astNodesVisited: visited,
-            ...(cfg ? { coverageReasons: [...coverageReasons] } : {}) };
+            ...(cfg || spring ? { coverageReasons: [...coverageReasons] } : {}), ...(spring ? { evidence } : {}) };
         }
         depth--;
       }
@@ -408,7 +425,7 @@ function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax
 }
 
 async function parseJava(source, cancellation = () => null, mode = "syntax") {
-  if (mode !== "syntax" && mode !== "cfg") return reasonResult("parser_failure");
+  if (mode !== "syntax" && mode !== "cfg" && mode !== "spring") return reasonResult("parser_failure");
   if (typeof source !== "string" || source.length > JAVA_LIMITS.sourceBytes ||
       Buffer.byteLength(source, "utf8") > JAVA_LIMITS.sourceBytes) return reasonResult("resource_limit");
   if (!source.isWellFormed() || source.includes("\0")) return reasonResult("syntax_error");

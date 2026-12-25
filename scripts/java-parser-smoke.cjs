@@ -9,7 +9,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const required = [
-  "src/lib/logic/java-parser-core.cjs", "src/lib/logic/java-parser-limits.cjs", "src/lib/logic/java-parser-client.cjs", "src/lib/logic/java-parser-worker.cjs",
+  "src/lib/logic/java-parser-core.cjs", "src/lib/logic/java-spring-core.cjs", "src/lib/logic/java-parser-limits.cjs", "src/lib/logic/java-parser-client.cjs", "src/lib/logic/java-parser-worker.cjs",
   "node_modules/web-tree-sitter/package.json", "node_modules/web-tree-sitter/LICENSE", "node_modules/web-tree-sitter/web-tree-sitter.cjs",
   "node_modules/web-tree-sitter/web-tree-sitter.wasm", "node_modules/tree-sitter-java/package.json",
   "node_modules/tree-sitter-java/LICENSE", "node_modules/tree-sitter-java/tree-sitter-java.wasm",
@@ -35,6 +35,21 @@ assert(require.resolve('web-tree-sitter').startsWith(path.join(process.cwd(),'no
 const source = '\uFEFF// é😀\r\npackage demo;\r\nclass A { int f(int n){return n;} }';
 (async()=>{
   const mode = process.argv[1];
+  if (mode === 'spring') {
+    const fixture = '\uFEFF/* é😀 */\r\nimport org.springframework.web.bind.annotation.RestController;\r\nimport org.springframework.web.bind.annotation.GetMapping;\r\n@RestController class A { @GetMapping("/café") void f(){service.find("😀");} }';
+    const result = await parseJavaRaw(fixture,{mode:'spring'});
+    assert.equal(result.reason,null);
+    const annotations = result.evidence.filter(item=>item.kind==='annotation');
+    assert.deepEqual(annotations.map(item=>fixture.slice(...item.parts[0])),['RestController','GetMapping']);
+    assert.equal(fixture.slice(...annotations[1].parts[1]),'("/café")');
+    const call = result.evidence.find(item=>item.kind==='call');
+    assert.equal(fixture.slice(...call.parts[0]),'find');
+    assert.equal(fixture.slice(...call.parts[1]),'service');
+    assert.equal(fixture.slice(...call.parts[2]),'("😀")');
+    assert.equal(call.count,1);
+    console.log(JSON.stringify({spring:'passed',node:process.version,platform:process.platform,call:call.span,visits:result.astNodesVisited}));
+    return;
+  }
   const result = await parseJavaRaw(source, mode === 'cfg' ? {mode:'cfg'} : {});
   if(mode !== 'ok' && mode !== 'cfg') {
     assert.equal(result.reason,'parser_unavailable');
@@ -69,6 +84,7 @@ try {
   }
   run("ok");
   run("cfg");
+  run("spring");
   const grammar = path.join(layout, "node_modules/tree-sitter-java/tree-sitter-java.wasm");
   writeFileSync(grammar, Buffer.from("invalid WASM"));
   run("corrupt grammar");
@@ -84,6 +100,7 @@ try {
     path.join(layout, "node_modules/web-tree-sitter/web-tree-sitter.wasm"));
   run("ok");
   run("cfg");
+  run("spring");
   console.log(`Java worker production-layout smoke passed (${matchedTrace}; success, missing/corrupt grammar and runtime, recovery).`);
 } finally {
   assert.equal(path.dirname(path.resolve(layout)), path.resolve(tmpdir()));

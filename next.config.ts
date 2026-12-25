@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
       "./src/lib/analysis/typescript-parser-core.cjs",
       "./node_modules/typescript/**/*",
       "./src/lib/logic/java-parser-core.cjs",
+      "./src/lib/logic/java-spring-core.cjs",
       "./src/lib/logic/java-parser-limits.cjs",
       "./src/lib/logic/java-parser-client.cjs",
       "./src/lib/logic/java-parser-worker.cjs",

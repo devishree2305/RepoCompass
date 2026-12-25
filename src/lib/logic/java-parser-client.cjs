@@ -10,7 +10,7 @@ const failure = reason => ({ reason, declarations: [], diagnostics: [], astNodes
 
 /** One active Java parser in this process. Each request owns a fresh worker and WASM instance. */
 async function parseJavaRaw(source, { signal, timeoutMs = JAVA_LIMITS.timeoutMs, mode = "syntax" } = {}) {
-  if (mode !== "syntax" && mode !== "cfg") return failure("parser_failure");
+  if (mode !== "syntax" && mode !== "cfg" && mode !== "spring") return failure("parser_failure");
   if (typeof source !== "string" || source.length > JAVA_LIMITS.sourceBytes ||
       Buffer.byteLength(source, "utf8") > JAVA_LIMITS.sourceBytes) return failure("resource_limit");
   if (!source.isWellFormed() || source.includes("\0")) return failure("syntax_error");
