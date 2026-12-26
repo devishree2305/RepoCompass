@@ -82,6 +82,10 @@ Dated summary rows, separated by milestone when multiple checkpoints occur on th
 
 ## Stage 1 — Understand
 
+M13.1.1 owner approved 0004 execution exclusively in disposable GitHub Actions PostgreSQL, scoped delivery, draft PR and exact-head CI/review. Local and hosted databases, production grants, merge and M13.2 remain gated.
+
+M13.0–M13.1 owner requested logic persistence architecture, additive migration and integration-test design, with no application/migration execution or delivery. Independently verified owner-merged [PR #14](https://github.com/devishree2305/RepoCompass/pull/14) at `7c797e8a4ca13d10c9d45b56fa0ffda81af8cbff`, [post-merge CI #46](https://github.com/devishree2305/RepoCompass/actions/runs/51805895138) successful, prior Codex review complete. Fetched release/v2 and created `feat/m13-logic-persistence` on that exact tree; index integrity passed. Preserved hashes of all four outstanding M12 documentation edits and unrelated generated `next-env.d.ts`. V1 main and peeled tag remain `22719fa98859339b723a3a86eeb5f5b5995b736e`. [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md).
+
 M12.4 owner requested final independent review and exact-head delivery/acceptance of all M12 Java syntax, CFG and Spring evidence through existing draft PR #14. Verified Git integrity, local/tracking/remote head `6087670da2a430379e78af02ba5d3fe52a0abb87` and unchanged main, release/v2 and V1 tag. Preserve generated file and historical evidence. Owner authorized scoped corrections, commit, push, PR update, fresh CI/review, with merge/ready-for-review deferred.
 
 M12.3 owner requested bounded Spring source evidence for conventional stereotypes, literal mappings, repository interface bases, fields, explicit constructor parameters/assignments and unresolved method invocations. Verified local/tracking head and open draft PR #14 at accepted `6087670da2a430379e78af02ba5d3fe52a0abb87`; `git fsck --no-dangling` succeeded, working index readable, four M12.2.1 documentation modifications and generated file preserved. No cross-file resolver, persistence, API, UI or delivery authorized.
@@ -128,6 +132,10 @@ M10.1 inspected the merged application, package scripts, environment template, w
 M10.2 accepted idle suspension for a bounded demonstration after inspecting Render free limits, native Node support and database connection modes. Internal PostgreSQL TLS cannot verify host identity. The selected plan uses the external direct TLS endpoint with restricted IP access or Supabase session-mode fallback. Actual resource fit and hosted recovery remain unverified.
 
 ## Stage 2 — Plan
+
+M13.1.1 reverify scope, constraints, manifest and publication; require ordered CI migration and direct SQL integration checks.
+
+M13.0–M13.1 audited migrations 0001–0003, V1 successful snapshot/run selection, composite FKs, shared pool, worker lock/recovery/atomic batch writes and least-privilege deployment role. Selected three independent logic tables, source-pinned run versions, bounded graph JSONB and optional per-file Spring envelope, and a read-only publication view that independently checks actual child and eligible candidate accounting. Keep general call resolution in M15. Defined M13.2 persistence, M13.3 worker, M13.4 read-only APIs, M13.5 acceptance and owner migration/grant boundaries in [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md).
 
 M12.4 review full M12 parser, graph, identity, Spring name/mapping/receiver evidence, worker resource/cancellation and asset tracing boundaries. Run fresh focused/default tests, lint/typecheck and isolated application build/smoke. Require exact-head Linux `npm ci` and both CI jobs before acceptance, because prior Windows build used copied dependencies. Resolve confirmed review findings without widening Spring runtime/cross-file scope.
 
@@ -208,6 +216,10 @@ M10.1 researched persistent hosting and PostgreSQL combinations using official p
 M10.2 selected a single public gateway within the Render service, with private loopback Next, independent owner login, short Secure/HttpOnly/SameSite session, exact route and origin checks, global ingress bounds and bearer injection. No redesign of indexing or durable admission was required. [Blueprint and setup](M10_RENDER_SETUP.md).
 
 ## Stage 3 — Build
+
+M13.1.1 strengthened selected-manifest count and exact prefix IDs/ordinals in the publication view. Added direct SQL assertions within the eight existing integration tests. No extra tables or dependencies.
+
+M13.1 prepared [0004](../db/migrations/0004_create_logic_tables.sql) with `logic_runs`, `logic_file_results`, `logic_functions`, `logic_published_runs`; six explicit indexes plus constraint indexes, composite scope FKs to existing keys, nullable-version idempotency, lifecycle/coverage/timestamp, reason, budget and JSONB envelope checks. A view verifies actual candidate and result counts, ordinals, source hashes, eligible language, coverage and aggregate JSON payload for publication. Existing 0001–0003, application persistence and dependencies unchanged. Added eight [isolated schema integration checks](../tests/integration/postgres/logic-schema.integration.test.ts). No DDL executed.
 
 M12.4 conservatively blocks Spring identity when a static or noncanonical import can introduce the same simple name, retaining both import ranges. Suppresses explicit RequestMethod enum-member mapping when a field can shadow the type/package spelling. Four new regression cases; no change to dependencies, graph identities, schema or CI workflow.
 
@@ -346,7 +358,9 @@ M10.2 implemented the dependency-free [gateway](../scripts/render-gateway.mjs) a
 
 ## Stage 4 — Test
 
-M12.4 fresh focused logic 236/236 across five files and full 1066/1066 across 76 files after four review regressions. Lint/typecheck passed. Existing syntax/CFG and M11 shared tests remain included. Windows Node 22.17.0/npm 10.9.2 isolated Next.js 16.5.0 clean production build and relocated syntax/CFG/Spring smoke passed; 37/54/106 visits twice, exact original Unicode call [192,210), topology and missing/corrupt asset rejection and restoration. Final Linux exact-head results recorded in [M12.4 feasibility](M12_JAVA_FEASIBILITY.md#m124-final-java-and-spring-acceptance).
+M12 merged baseline [CI #46](https://github.com/devishree2305/RepoCompass/actions/runs/51805895138) passed 1066 unit and 33 PostgreSQL tests, both locked installs, lint/typecheck/build and Linux all three Java smoke modes (37/54/106 visits twice, exact Unicode spans and asset recovery). This is M12 baseline evidence, not new schema acceptance. M13.1 database-free typecheck, lint and 1066/1066 default tests across 76 files passed. Eight schema integration checks authored for fresh ordered migration CI, V1 preservation, scoped FKs, duplicate keys, invalid states/caps, valid complete/partial/graphless coverage and transactional rollback. No local PostgreSQL connections or migration runs; fresh 0001–0004 CI and populated pre/post-DDL test remain gated, as in [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md).
+
+M12.4 fresh focused logic 236/236 across five files and full 1066/1066 across 76 files after four review regressions. Lint/typecheck passed. Existing syntax/CFG and M11 shared tests remain included. Windows Node 22.17.0/npm 10.9.2 isolated Next.js 16.5.0 clean production build and relocated syntax/CFG/Spring smoke passed; 37/54/106 visits twice, exact original Unicode call [192,210), topology and missing/corrupt asset rejection and restoration. Fresh [CI #45](https://github.com/devishree2305/RepoCompass/actions/runs/51804962730) on `ae41eb3410079b0cc5bae7102d8f545f064bdd7a` passed 1066/1066 unit tests, lint/typecheck/build, Java syntax/CFG/Spring production smoke and PostgreSQL 33/33 tests. Both clean Linux `npm ci` steps succeeded (418 packages, zero audit vulnerabilities). [M12.4 feasibility](M12_JAVA_FEASIBILITY.md#m124-final-java-and-spring-acceptance).
 
 M12.3 final default regression 1062/1062 across 76 files (31 Spring fixtures added to accepted 1031 baseline). Initial focused Spring/syntax/CFG suite passed 95/95 across three files; the two later path-pattern cases passed in the full suite. Final lint/typecheck passed. Fixtures exercise verified and false-positive stereotypes, controller and method mappings, repository bases, assignment and invocation evidence, shadowing, Unicode/BOM/newlines, malformed/lone-CR source, worker cancellation and resource caps. Windows Node 22.17.0/npm 10.9.2. Isolated actual-app production build passed after copying the working installed dependency tree to a separate clean root (locked reinstall stalled). Relocated smoke passed all three modes, including Spring invocation [192,210), 106 charged visits and exact Unicode annotation/argument/receiver evidence before and after asset restoration. No live database/provider access. [M12.3 feasibility](M12_JAVA_FEASIBILITY.md#m123-bounded-spring-boot-source-evidence).
 
@@ -758,7 +772,11 @@ The owner authorized documentation, commit and normal feature-branch push. Broad
 
 ## Stage 5 — Review
 
-M12.4 invoked RepoCompass review skill over complete M12 implementation. Confirmed an import-resolution gap: a conflicting import containing trivia or static type import was skipped by the strict identity regex even alongside an ordinary Spring import. Fixed conservative collision evidence and regression fixtures. Also deferred enum-member mapping when source field can shadow its apparent type. Checked additive Spring ID domain, unchanged function/graph/node/edge identity logic, immutable worker scopes, exact ranges, bounded worker lifecycle and asset tracing. Fresh Codex review required on delivered revision.
+M13.1.1 RepoCompass review skill rechecked FK scope, identity, lifecycle, coverage, payload caps, publication, security-invoker view and least-privilege requirements. Corrected shortened/swapped manifest gaps. Fresh remote review required.
+
+M13.0–M13.1 RepoCompass review skill examined migration safety and V1 isolation, existing composite keys, lifecycle and publication, bounded JSON and per-run counters, retry cascade and indexes, proposed runtime privilege matrix. Tightened publication against a falsely empty manifest by recomputing actual eligible count and matching file extension/language; dense ordinals and actual child counts reject forged progress. Corrected a TypeScript test-fixture BigInt literal incompatible with the installed target. No confirmed blocking defect in inspected proposed DDL; engine execution and populated upgrade remain unverified. PostgreSQL 17/19 compatibility reviewed against official CREATE TABLE/VIEW and JSON/constraint documentation. No separate remote review yet.
+
+M12.4 invoked RepoCompass review skill over complete M12 implementation. Confirmed an import-resolution gap: a conflicting import containing trivia or static type import was skipped by the strict identity regex even alongside an ordinary Spring import. Fixed conservative collision evidence and regression fixtures. Also deferred enum-member mapping when source field can shadow its apparent type. Checked additive Spring ID domain, unchanged function/graph/node/edge identity logic, immutable worker scopes, exact ranges, bounded worker lifecycle and asset tracing. Fresh [Codex review](https://github.com/devishree2305/RepoCompass/pull/14#issuecomment-8069612802) completed on the exact delivered head with zero findings and unresolved findings. Both historical P2 threads verified resolved. Ready with caveats for owner acceptance.
 
 M12.3 applied RepoCompass review skill to range/identity containment, import shadowing, caller/field scope, mapping composition, malformed/trivia handling, record/call caps and worker lifecycle. Review tightened named path plus HTTP-method argument form, rejected template/wildcard path composition, and prevents unvalidated oversized-source identity from entering a result. All calls remain unresolved; no runtime dispatch or dependency validity is inferred.
 
@@ -928,6 +946,10 @@ The independent reviewer reused the repository-local `repocompass-review` skill.
 
 ## Stage 6 — Document
 
+M13.1.1 review and delivery evidence recorded in [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md#m1311-isolated-delivery-and-acceptance), Model Usage, implementation plan and migration README. All eight stages preserved.
+
+M13.0–M13.1 added [Logic Persistence Plan](M13_LOGIC_PERSISTENCE_PLAN.md), updated [Architecture](ARCHITECTURE.md#m130m131-independent-logic-persistence), [Implementation Plan](IMPLEMENTATION_PLAN.md), [M12 merge reconciliation](M12_JAVA_FEASIBILITY.md#m12-final-merge-reconciliation), [Model Usage](MODEL_USAGE.md), and [migration README](../db/migrations/README.md). Preserved historical acceptance and all eight lifecycle stages, planned owner-only migration and separate least-privilege grants.
+
 M12.4 preserves M12.2.1 and M12.3 receipts, records final review and new regression evidence in [Architecture](ARCHITECTURE.md#m123-bounded-spring-boot-source-evidence), [Implementation Plan](IMPLEMENTATION_PLAN.md), [Model Usage](MODEL_USAGE.md) and [M12 feasibility](M12_JAVA_FEASIBILITY.md#m124-final-java-and-spring-acceptance). Eight lifecycle stages retained.
 
 M12.3 records contract, precise supported subset and deferred patterns in [Architecture](ARCHITECTURE.md#m123-bounded-spring-boot-source-evidence), [Implementation Plan](IMPLEMENTATION_PLAN.md), [Feasibility](M12_JAVA_FEASIBILITY.md#m123-bounded-spring-boot-source-evidence) and [Model Usage](MODEL_USAGE.md). M12.2.1 receipts retained under their original stages.
@@ -1039,7 +1061,11 @@ Consolidated the frontend architecture, offline validation, generated design evi
 
 ## Stage 7 — Ship
 
-M12.4 owner authorized scoped commit and normal feature-branch push to existing [draft PR #14](https://github.com/devishree2305/RepoCompass/pull/14); exclude `next-env.d.ts`. Exact-head CI/review acceptance and subsequent owner acceptance are required before marking ready or merging. No production changes.
+M13.1.1 owner authorized scoped commit, feature push and new draft PR targeting release/v2; generated file excluded. No merge.
+
+M13.0–M13.1 local branch `feat/m13-logic-persistence` created from verified release/v2 merge `7c797e8a4ca13d10c9d45b56fa0ffda81af8cbff`. Unrelated file and outstanding M12 documentation preserved. Proposed commit `feat: add bounded logic persistence schema` after owner approval. No staging, commit, push, PR or merge; no migration or production/deployment changes.
+
+M12.4 staged 17 approved files, passed staged scope, whitespace, documentation and sensitive-content screening, excluded `next-env.d.ts` with its original SHA-256. Committed `ae41eb3410079b0cc5bae7102d8f545f064bdd7a` and pushed normally to feat/m12-java-spring; verified local/tracking/actual remote head, main, release/v2 and V1 tag. Updated existing [draft PR #14](https://github.com/devishree2305/RepoCompass/pull/14) with final CI/review acceptance. Owner acceptance required before marking ready or merging. Final receipt documented locally to preserve exact reviewed revision. No production changes.
 
 M12.3 local milestone on `feat/m12-java-spring` at accepted `6087670da2a430379e78af02ba5d3fe52a0abb87`. Draft PR #14 remains open targeting release/v2. No staging, commit, push, merge or deployment authorized.
 
@@ -1123,7 +1149,11 @@ Backend commit `b5c2cc36e38bacd5c85468ee52f7982a4ce115b7` and feature commit `17
 
 ## Stage 8 — Automate
 
-M12.4 verifies the existing Quality workflow performs `npm ci`, lint/typecheck/unit/build and all three Java modes via the production-asset smoke. PostgreSQL integration retains its locked install, restricted role and numbered migrations in disposable CI service. Both existing jobs and pins preserved, with fresh exact-head evidence required after delivery.
+M13.1.1 verified existing CI ordered migration loop includes 0004 and the existing restricted disposable test role. Quality checks unchanged; actual exact-head evidence required.
+
+M13.1 existing Linux CI ordered migration glob and serialized test config already include 0004 and the new integration suite upon delivered branch CI. Restricted ephemeral PostgreSQL service remains the mandatory future gate. No CI workflow change or automatic application migration runner. Local default test config includes only `src/**/*.test.ts`; database-free checks completed. Engine-level acceptance explicitly pending owner-authorized isolation/CI.
+
+M12.4 verified actual [CI #45](https://github.com/devishree2305/RepoCompass/actions/runs/51804962730) logs on final exact head. Both jobs ran fresh locked `npm ci` successfully with zero audit vulnerabilities. Quality lint/typecheck/unit/build and Linux smoke step 9 passed: Ubuntu 24.04 Node 22.12.0/npm 10.9.0, two syntax/CFG/Spring probes with 37/54/106 visits, source spans [34,57), [46,57) and [192,210), exact return topology and Spring evidence, missing/corrupt asset rejection and recovery. PostgreSQL passed 33/33 via disposable CI service. Fresh Codex review passed without findings. Existing jobs and pinned actions preserved.
 
 M12.3 extended the existing Java built-asset smoke to require the Spring helper in the actual traced layout, extract a synthetic BOM/Unicode Spring annotation and invocation before and after asset recovery, and preserve existing Java syntax/CFG and negative asset assertions. Actual Windows trace `app/page.js.nft.json` passed with syntax 37, CFG 54, Spring 106 charged visits twice. Existing CI jobs and workflow unchanged. Exact-head Linux M12.3 acceptance awaits delivery.
 
