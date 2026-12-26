@@ -82,6 +82,8 @@ Dated summary rows, separated by milestone when multiple checkpoints occur on th
 
 ## Stage 1 — Understand
 
+M13.2 owner accepted M13.1.1 with documented caveats, authorized persistence only and required exact-head baseline verification, source-pinned deterministic selection, lock-bound writes, resource ceilings and immutable publication. Existing draft PR #15 and protected refs retained. No local or hosted database execution, staging or delivery authorized in this checkpoint.
+
 M13.1.1 owner approved 0004 execution exclusively in disposable GitHub Actions PostgreSQL, scoped delivery, draft PR and exact-head CI/review. Local and hosted databases, production grants, merge and M13.2 remain gated.
 
 M13.0–M13.1 owner requested logic persistence architecture, additive migration and integration-test design, with no application/migration execution or delivery. Independently verified owner-merged [PR #14](https://github.com/devishree2305/RepoCompass/pull/14) at `7c797e8a4ca13d10c9d45b56fa0ffda81af8cbff`, [post-merge CI #46](https://github.com/devishree2305/RepoCompass/actions/runs/51805895138) successful, prior Codex review complete. Fetched release/v2 and created `feat/m13-logic-persistence` on that exact tree; index integrity passed. Preserved hashes of all four outstanding M12 documentation edits and unrelated generated `next-env.d.ts`. V1 main and peeled tag remain `22719fa98859339b723a3a86eeb5f5b5995b736e`. [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md).
@@ -132,6 +134,8 @@ M10.1 inspected the merged application, package scripts, environment template, w
 M10.2 accepted idle suspension for a bounded demonstration after inspecting Render free limits, native Node support and database connection modes. Internal PostgreSQL TLS cannot verify host identity. The selected plan uses the external direct TLS endpoint with restricted IP access or Supabase session-mode fallback. Actual resource fit and hosted recovery remain unverified.
 
 ## Stage 2 — Plan
+
+M13.2 reused the shared pool and advisory-lock patterns, existing M11 contracts and M12 Spring normalization. Selected the bounded versioned manifest, attempt-scoped transaction, atomic contiguous batch, finalization revalidation and prior-publication preservation design. No migration, dependency, worker integration, API or UI additions. See [M13.2 evidence](M13_LOGIC_PERSISTENCE_PLAN.md#m132-logic-persistence-implementation).
 
 M13.1.1 reverify scope, constraints, manifest and publication; require ordered CI migration and direct SQL integration checks.
 
@@ -216,6 +220,8 @@ M10.1 researched persistent hosting and PostgreSQL combinations using official p
 M10.2 selected a single public gateway within the Render service, with private loopback Next, independent owner login, short Secure/HttpOnly/SameSite session, exact route and origin checks, global ingress bounds and bearer injection. No redesign of indexing or durable admission was required. [Blueprint and setup](M10_RENDER_SETUP.md).
 
 ## Stage 3 — Build
+
+M13.2 implemented [persistence](../src/lib/logic/persistence.ts) and [evidence validation](../src/lib/logic/persistence-validation.ts), known version profiles, scoped run creation/claim, manifest/source admission, bounded batch insert and counters, exact source/graph/Spring validation, terminal publication, failed-run retry and recovery, and scoped published selection. Added 11 unit tests and five opt-in PostgreSQL integration tests. No existing migrations or application dependencies changed.
 
 M13.1.1 strengthened selected-manifest count and exact prefix IDs/ordinals in the publication view. Added direct SQL assertions within the eight existing integration tests. No extra tables or dependencies.
 
@@ -357,6 +363,10 @@ The application restricts its own process usage and requires a free-plan acknowl
 M10.2 implemented the dependency-free [gateway](../scripts/render-gateway.mjs) and [launcher](../scripts/render-start.mjs), including runtime asset validation, bounded ingress and health monitoring for prolonged worker unavailability following deploy overlap or session loss. The configuration pins a Node 22 patch and uses no paid resource or automatic deployment.
 
 ## Stage 4 — Test
+
+M13.2 focused logic 247/247 across seven files, full 1077/1077 across 78 files, lint/typecheck passed. Isolated Windows production build and relocated Java syntax/CFG/Spring smoke passed, including exact Unicode ranges, topology, missing/corrupt assets and recovery. Copied and verified 236 build inputs and used the existing installed dependency tree. Five new PostgreSQL tests compile, with execution pending the authorized disposable CI gate. No database connection occurred. [Validation evidence](M13_LOGIC_PERSISTENCE_PLAN.md#validation-and-review).
+
+M13.1.1 fresh local 1066/1066 unit tests, lint/typecheck passed. [CI #47](https://github.com/devishree2305/RepoCompass/actions/runs/51912169153) on `a3f094dd272f99d8350b07fdfe603c58737368bf` passed Quality (1066 unit, lint/typecheck/build, Java syntax/CFG/Spring smoke) and PostgreSQL 41/41 including 8 new logic schema tests. PostgreSQL 17.12 actual logs show ordered 0001–0004 execution, successful three tables/six indexes/view creation and subsequent disposable service teardown. New tests passed in 312 ms. No local/production database execution. [M13.1.1 evidence](M13_LOGIC_PERSISTENCE_PLAN.md#m1311-isolated-delivery-and-acceptance).
 
 M12 merged baseline [CI #46](https://github.com/devishree2305/RepoCompass/actions/runs/51805895138) passed 1066 unit and 33 PostgreSQL tests, both locked installs, lint/typecheck/build and Linux all three Java smoke modes (37/54/106 visits twice, exact Unicode spans and asset recovery). This is M12 baseline evidence, not new schema acceptance. M13.1 database-free typecheck, lint and 1066/1066 default tests across 76 files passed. Eight schema integration checks authored for fresh ordered migration CI, V1 preservation, scoped FKs, duplicate keys, invalid states/caps, valid complete/partial/graphless coverage and transactional rollback. No local PostgreSQL connections or migration runs; fresh 0001–0004 CI and populated pre/post-DDL test remain gated, as in [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md).
 
@@ -772,7 +782,9 @@ The owner authorized documentation, commit and normal feature-branch push. Broad
 
 ## Stage 5 — Review
 
-M13.1.1 RepoCompass review skill rechecked FK scope, identity, lifecycle, coverage, payload caps, publication, security-invoker view and least-privilege requirements. Corrected shortened/swapped manifest gaps. Fresh remote review required.
+M13.2 RepoCompass review skill examined transaction identity, rollback and retries, manifest/source integrity, exact graph and Spring evidence, resource accounting, publication and JSONB ceilings. Tightened source-backed node labels, admission of source text, Spring deferral, source type/extension checks, claim progress and canonical payload sizing. No remaining confirmed blocking defect in local review. Runtime PostgreSQL acceptance remains pending. Actual `gpt-6.2-sol` / `high` metadata recorded in Model Usage.
+
+M13.1.1 RepoCompass review skill rechecked FK scope, identity, lifecycle, coverage, payload caps, publication, security-invoker view and least-privilege requirements. Corrected shortened/swapped manifest gaps. Fresh [Codex review](https://github.com/devishree2305/RepoCompass/pull/15#issuecomment-8087083229) completed on exact candidate with zero findings and unresolved findings; no inline threads. Ready with caveats for owner acceptance.
 
 M13.0–M13.1 RepoCompass review skill examined migration safety and V1 isolation, existing composite keys, lifecycle and publication, bounded JSON and per-run counters, retry cascade and indexes, proposed runtime privilege matrix. Tightened publication against a falsely empty manifest by recomputing actual eligible count and matching file extension/language; dense ordinals and actual child counts reject forged progress. Corrected a TypeScript test-fixture BigInt literal incompatible with the installed target. No confirmed blocking defect in inspected proposed DDL; engine execution and populated upgrade remain unverified. PostgreSQL 17/19 compatibility reviewed against official CREATE TABLE/VIEW and JSON/constraint documentation. No separate remote review yet.
 
@@ -946,6 +958,8 @@ The independent reviewer reused the repository-local `repocompass-review` skill.
 
 ## Stage 6 — Document
 
+M13.2 updated architecture, implementation plan, migration README, [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md#m132-logic-persistence-implementation), Evidence Pack and Model Usage. Recorded actual local validation, M13.1.1 owner acceptance, known parser-evidence limitations and outstanding isolated CI gate. All eight stages and historical V1 evidence retained.
+
 M13.1.1 review and delivery evidence recorded in [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md#m1311-isolated-delivery-and-acceptance), Model Usage, implementation plan and migration README. All eight stages preserved.
 
 M13.0–M13.1 added [Logic Persistence Plan](M13_LOGIC_PERSISTENCE_PLAN.md), updated [Architecture](ARCHITECTURE.md#m130m131-independent-logic-persistence), [Implementation Plan](IMPLEMENTATION_PLAN.md), [M12 merge reconciliation](M12_JAVA_FEASIBILITY.md#m12-final-merge-reconciliation), [Model Usage](MODEL_USAGE.md), and [migration README](../db/migrations/README.md). Preserved historical acceptance and all eight lifecycle stages, planned owner-only migration and separate least-privilege grants.
@@ -1061,7 +1075,9 @@ Consolidated the frontend architecture, offline validation, generated design evi
 
 ## Stage 7 — Ship
 
-M13.1.1 owner authorized scoped commit, feature push and new draft PR targeting release/v2; generated file excluded. No merge.
+M13.2 stopped at owner review with local implementation and tests. No staging, commit, push, PR changes or merge. Existing draft PR #15 and exact accepted M13.1.1 revision retained. Proposed commit `feat: implement bounded logic persistence`. New CI and remote review await the next authorized delivery checkpoint.
+
+M13.1.1 staged nine approved files, verified whitespace, sensitive patterns, 39 local links and lifecycle stages, committed and pushed `a3f094dd272f99d8350b07fdfe603c58737368bf` normally, verified local/tracking/actual remote heads. Generated file excluded and hash preserved. Opened [draft PR #15](https://github.com/devishree2305/RepoCompass/pull/15) targeting release/v2, updated final CI/review receipt. No merge, production change or M13.2.
 
 M13.0–M13.1 local branch `feat/m13-logic-persistence` created from verified release/v2 merge `7c797e8a4ca13d10c9d45b56fa0ffda81af8cbff`. Unrelated file and outstanding M12 documentation preserved. Proposed commit `feat: add bounded logic persistence schema` after owner approval. No staging, commit, push, PR or merge; no migration or production/deployment changes.
 
@@ -1149,7 +1165,9 @@ Backend commit `b5c2cc36e38bacd5c85468ee52f7982a4ce115b7` and feature commit `17
 
 ## Stage 8 — Automate
 
-M13.1.1 verified existing CI ordered migration loop includes 0004 and the existing restricted disposable test role. Quality checks unchanged; actual exact-head evidence required.
+M13.2 new integration tests follow the existing opt-in PostgreSQL discovery and disposable service guard. Existing Quality and PostgreSQL jobs, migration loop and security controls remain unchanged. Fresh locked Linux CI, 46 expected integration cases and exact-head review are delivery gates. No new workflow or scheduled automation created.
+
+M13.1.1 verified [actual CI #47 PostgreSQL job](https://github.com/devishree2305/RepoCompass/actions/runs/51912169153/job/160499740777) applied 0001–0004 in numbered order on restricted disposable PostgreSQL 17.12, all eight new and 33 existing integration tests passed. Quality locked install/lint/typecheck/unit/build/Java smoke passed. Both jobs Ubuntu 24.04 Node 22.12.0/npm 10.9.0, zero npm audit vulnerabilities. Fresh exact-head Codex review passed. Existing workflow unchanged.
 
 M13.1 existing Linux CI ordered migration glob and serialized test config already include 0004 and the new integration suite upon delivered branch CI. Restricted ephemeral PostgreSQL service remains the mandatory future gate. No CI workflow change or automatic application migration runner. Local default test config includes only `src/**/*.test.ts`; database-free checks completed. Engine-level acceptance explicitly pending owner-authorized isolation/CI.
 
