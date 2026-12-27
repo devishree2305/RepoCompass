@@ -5,7 +5,7 @@ import { LOGIC_LIMITS, LOGIC_REASONS, LOGIC_SCHEMA_VERSION, type LogicFileIdenti
   type LogicFunctionResult, type LogicLanguage, type LogicRange } from "./contracts";
 import { JAVA_LOGIC_EXTRACTOR_VERSION } from "./java-extractor";
 import { type JavaSyntaxDiagnostic } from "./java-parser";
-import { JAVA_SPRING_EXTRACTOR_VERSION, normalizeSpringEvidence, type SpringEvidenceResult } from "./java-spring";
+import { JAVA_SPRING_EXTRACTOR_VERSION, normalizeSpringEvidence, normalizeStoredSpringEvidence, type SpringEvidencePayload, type SpringEvidenceResult } from "./java-spring";
 import { LogicSourceIndex } from "./source-ranges";
 import { TYPESCRIPT_LOGIC_EXTRACTOR_VERSION } from "./typescript-extractor";
 import { validateLogicFileIdentity, validateLogicFileUsage, validateLogicResult, validateLogicRunUsage } from "./validation";
@@ -24,12 +24,14 @@ export interface ManifestFile {
   contentSha256: string | null; storedBytes: number | null;
 }
 export type FileSource = ManifestFile & { source: string | null };
-export type LogicFileInput = {
+type FileInputIdentity = {
   fileId: string; ordinal: number; contentSha256: string | null;
-} & (
-  | { kind: "extracted"; cfg: unknown; spring: unknown }
-  | { kind: "skipped"; reason: "source_unavailable" | "resource_limit" | "invalid_source" }
-);
+};
+type SkippedFileInput = FileInputIdentity & { kind: "skipped"; reason: "source_unavailable" | "resource_limit" | "invalid_source" };
+export type LogicFileInput = SkippedFileInput | (FileInputIdentity & { kind: "extracted"; cfg: unknown; spring: unknown });
+export type StoredLogicFileInput = SkippedFileInput | (FileInputIdentity & {
+  kind: "stored"; cfg: unknown; spring: unknown; usage: LogicFileUsage;
+});
 export interface ValidatedFile {
   manifest: ManifestFile; coverage: Coverage; reasons: string[]; functions: LogicFunctionResult[];
   diagnostics: JavaSyntaxDiagnostic[]; springCoverage: Coverage | null; springReasons: string[];
@@ -171,22 +173,16 @@ function usage(value: unknown, sourceBytes: number, functions: number): LogicFil
   return measured;
 }
 
-/** Reconstruct compact source spans and reuse M12 normalization to rederive every
- * declaration, evidence ID, import/mapping identity, receiver link and endpoint. */
-function validateSpring(value: unknown, expected: LogicFileIdentity, source: string, index: LogicSourceIndex): SpringEvidenceResult {
-  object(value, ["file", "coverage", "reasons", "declarations", "evidence", "endpoints", "diagnostics", "usage"]);
-  requireInput(isDeepStrictEqual(value.file, expected));
+/** Reconstruct compact source spans to rederive every declaration and evidence ID,
+ * mapping, receiver link and endpoint through the shared M12 normalizer. */
+function springDraft(value: Record<string, unknown>, index: LogicSourceIndex, astVisitBound: number) {
   const codes = reasons(value.reasons, SPRING_REASONS); coverage(value.coverage, codes);
   requireInput(Array.isArray(value.declarations) && Array.isArray(value.evidence) && value.declarations.length + value.evidence.length <= 512 &&
     Array.isArray(value.endpoints) && value.endpoints.length <= LOGIC_LIMITS.functionsPerFile);
-  const measured = usage(value.usage, Buffer.byteLength(source), value.declarations.filter(row => row?.definition !== null).length);
   const diag = diagnostics(value.diagnostics, index);
-  requireBudget(jsonBytes(value) <= LOGIC_LIMITS.responseBytesPerFunction);
   if (value.coverage === "unsupported") {
     requireInput(value.declarations.length === 0 && value.evidence.length === 0 && value.endpoints.length === 0 && codes.length === 1 && JAVA_REASONS.some(code => code === codes[0]));
-    const raw = { reason: codes[0], declarations: [], diagnostics: diag.map(d => ({ code: d.code, span: [d.range.start.offset, d.range.end.offset] })), astNodesVisited: measured.astNodesVisited };
-    const canonical = normalizeSpringEvidence(raw, expected, source, measured.elapsedMs);
-    requireInput(isDeepStrictEqual(canonical, value)); return canonical;
+    return { reason: codes[0], declarations: [], diagnostics: diag.map(d => ({ code: d.code, span: [d.range.start.offset, d.range.end.offset] })) };
   }
   requireInput(diag.length === 0);
   const span = (range: unknown) => { const valid = exactRange(range, index); return [valid.start.offset, valid.end.offset]; };
@@ -209,16 +205,37 @@ function validateSpring(value: unknown, expected: LogicFileIdentity, source: str
       case "assignment": parts = [span(item.left), span(item.right), span(item.operator)]; break;
       case "shadow": parts = [span(item.name)]; break;
       case "call":
-        requireInput(integer(item.argumentCount, measured.astNodesVisited));
+        requireInput(integer(item.argumentCount, astVisitBound));
         parts = [span(item.name), optionalSpan(item.receiver), span(item.arguments)]; break;
       default: throw new InvalidLogicInput();
     }
     return { kind: item.kind, span: span(item.range), owner: owners.get(item.ownerId), parts, count: item.kind === "call" ? item.argumentCount : null };
   });
-  const raw = { reason: null, declarations, diagnostics: [], astNodesVisited: measured.astNodesVisited,
-    coverageReasons: codes.includes("unsupported_syntax") ? ["unsupported_syntax"] : [], evidence };
-  const canonical = normalizeSpringEvidence(raw, expected, source, measured.elapsedMs);
+  return { reason: null, declarations, diagnostics: [], coverageReasons: codes.includes("unsupported_syntax") ? ["unsupported_syntax"] : [], evidence };
+}
+
+function validateSpring(value: unknown, expected: LogicFileIdentity, source: string, index: LogicSourceIndex): SpringEvidenceResult {
+  object(value, ["file", "coverage", "reasons", "declarations", "evidence", "endpoints", "diagnostics", "usage"]);
+  requireInput(isDeepStrictEqual(value.file, expected) && Array.isArray(value.declarations));
+  const measured = usage(value.usage, Buffer.byteLength(source), value.declarations.filter(row => row?.definition !== null).length);
+  requireBudget(jsonBytes(value) <= LOGIC_LIMITS.responseBytesPerFunction);
+  const draft = springDraft(value, index, measured.astNodesVisited);
+  const canonical = normalizeSpringEvidence({ ...draft, astNodesVisited: measured.astNodesVisited }, expected, source, measured.elapsedMs);
   requireInput(isDeepStrictEqual(canonical, value));
+  return canonical;
+}
+
+function validateStoredSpring(value: unknown, expected: LogicFileIdentity, source: string, index: LogicSourceIndex,
+  astVisitBound: number): SpringEvidencePayload {
+  object(value, ["coverage", "reasons", "envelope"]);
+  const envelope = value.envelope;
+  object(envelope, ["declarations", "evidence", "endpoints", "diagnostics"]);
+  // PostgreSQL additionally enforces the canonical JSONB text ceiling. The stored
+  // envelope contains no per-mode usage, so do not re-create a response to size it.
+  requireBudget(jsonBytes(envelope) <= LOGIC_LIMITS.responseBytesPerFunction);
+  const payload = { ...envelope, coverage: value.coverage, reasons: value.reasons };
+  const canonical = normalizeStoredSpringEvidence(springDraft(payload, index, astVisitBound), expected, source);
+  requireInput(isDeepStrictEqual(canonical, payload));
   return canonical;
 }
 
@@ -228,7 +245,7 @@ function outcome(file: FileSource, run: LogicFileScope, reason: string): Validat
     springReasons: spring ? [reason] : [], springEvidence: null, usage: { sourceBytes: 0, astNodesVisited: 0, functions: 0, elapsedMs: 0 }, functionBytes: 0, resultBytes: 0 };
 }
 
-export function validateFileInput(input: LogicFileInput, file: FileSource, run: LogicFileScope): ValidatedFile {
+function validateFile(input: LogicFileInput | StoredLogicFileInput, file: FileSource, run: LogicFileScope): ValidatedFile {
   requireInput(input.fileId === file.fileId && input.ordinal === file.ordinal && input.contentSha256 === file.contentSha256);
   const pathSafe = safeSourcePath(file);
   if (file.source !== null) requireInput(file.source.isWellFormed() && !file.source.includes("\0") &&
@@ -239,16 +256,17 @@ export function validateFileInput(input: LogicFileInput, file: FileSource, run: 
       (input.reason === "invalid_source" && !pathSafe));
     return outcome(file, run, input.reason);
   }
-  requireInput(input.kind === "extracted" && pathSafe && file.source !== null && file.storedBytes !== null);
-  object(input, ["fileId", "ordinal", "contentSha256", "kind", "cfg", "spring"]);
+  requireInput((input.kind === "extracted" || input.kind === "stored") && pathSafe && file.source !== null && file.storedBytes !== null);
+  const stored = input.kind === "stored";
+  object(input, ["fileId", "ordinal", "contentSha256", "kind", "cfg", "spring", ...(stored ? ["usage"] : [])]);
   const expected = fileIdentity(run, file);
   const source = file.source; validateLogicFileIdentity(expected, source);
   const index = new LogicSourceIndex(source);
   const cfg = input.cfg;
-  object(cfg, file.language === "java" ? ["coverage", "reasons", "functions", "diagnostics", "usage"] : ["coverage", "reasons", "functions", "usage"]);
+  object(cfg, ["coverage", "reasons", "functions", ...(file.language === "java" ? ["diagnostics"] : []), ...(!stored ? ["usage"] : [])]);
   const codes = reasons(cfg.reasons, file.language === "java" ? CFG_REASONS : LOGIC_REASONS); coverage(cfg.coverage, codes);
   requireInput(Array.isArray(cfg.functions) && cfg.functions.length <= LOGIC_LIMITS.functionsPerFile);
-  const measured = usage(cfg.usage, Buffer.byteLength(source), cfg.functions.length);
+  const measured = usage(stored ? input.usage : cfg.usage, Buffer.byteLength(source), cfg.functions.length);
   const seen = new Set<string>();
   const functions = cfg.functions.map(item => {
     const fn = validateLogicResult(item, source); requireInput(isDeepStrictEqual(fn.file, expected) && !seen.has(fn.definition.id));
@@ -266,9 +284,22 @@ export function validateFileInput(input: LogicFileInput, file: FileSource, run: 
     object(input.spring, ["kind", "reason"]);
     requireInput(input.spring.kind === "skipped" && input.spring.reason === "resource_limit");
   }
-  const spring = wantsSpring && !deferredSpring ? validateSpring(input.spring, fileIdentity(run, file, true), source, index) : null;
-  const combined: LogicFileUsage = { sourceBytes: measured.sourceBytes, astNodesVisited: measured.astNodesVisited + (spring?.usage.astNodesVisited ?? 0),
-    functions: functions.length, elapsedMs: measured.elapsedMs + (spring?.usage.elapsedMs ?? 0) };
+  let spring: SpringEvidencePayload | null = null;
+  let springUsage: LogicFileUsage | null = null;
+  if (wantsSpring && !deferredSpring) {
+    const springIdentity = fileIdentity(run, file, true);
+    if (stored) spring = validateStoredSpring(input.spring, springIdentity, source, index, measured.astNodesVisited);
+    else {
+      const response = validateSpring(input.spring, springIdentity, source, index);
+      spring = response;
+      springUsage = response.usage;
+    }
+  }
+  // Stored measurements are already combined. They supply a call-count upper
+  // bound and remain exact; individual mode measurements are unavailable.
+  const combined: LogicFileUsage = stored ? measured : {
+    sourceBytes: measured.sourceBytes, astNodesVisited: measured.astNodesVisited + (springUsage?.astNodesVisited ?? 0),
+    functions: functions.length, elapsedMs: measured.elapsedMs + (springUsage?.elapsedMs ?? 0) };
   requireBudget(combined.astNodesVisited <= LOGIC_LIMITS.astNodesPerFile && combined.elapsedMs <= LOGIC_LIMITS.elapsedMsPerFile);
   const springEvidence = spring ? { declarations: spring.declarations, evidence: spring.evidence, endpoints: spring.endpoints, diagnostics: spring.diagnostics } : null;
   const functionBytes = functions.reduce((total, fn) => total + jsonBytes(fn), 0);
@@ -276,6 +307,16 @@ export function validateFileInput(input: LogicFileInput, file: FileSource, run: 
   requireBudget(resultBytes <= LOGIC_LIMITS.resultBytesPerRun);
   return { manifest: file, coverage: cfg.coverage, reasons: codes, functions, diagnostics: diag, springCoverage: deferredSpring ? "unsupported" : spring?.coverage ?? null,
     springReasons: deferredSpring ? ["resource_limit"] : spring?.reasons ?? [], springEvidence, usage: combined, functionBytes, resultBytes };
+}
+
+export function validateFileInput(input: LogicFileInput, file: FileSource, run: LogicFileScope): ValidatedFile {
+  requireInput(input.kind === "extracted" || input.kind === "skipped");
+  return validateFile(input, file, run);
+}
+
+export function validateStoredFileInput(input: StoredLogicFileInput, file: FileSource, run: LogicFileScope): ValidatedFile {
+  requireInput(input.kind === "stored" || input.kind === "skipped");
+  return validateFile(input, file, run);
 }
 
 export function validateTotals(files: number, sourceBytes: number, astNodesVisited: number, functions: number, elapsedMs: number,

@@ -6,10 +6,12 @@ import { acquireIndexingWorkerLock, type HeldIndexingWorkerLock } from "../../..
 import { claimNextQueuedLogicRun, completeLogicRun, createLogicRun, failLogicRun, getLogicManifest, getLogicSource,
   getPublishedLogicRun, logicAttempt, persistLogicBatch, recoverInterruptedLogicRun, retryFailedLogicRun, startLogicRun,
   type LogicRun } from "../../../src/lib/logic/persistence";
-import { fileIdentity, type LogicFileInput } from "../../../src/lib/logic/persistence-validation";
+import { fileIdentity, jsonBytes, type LogicFileInput } from "../../../src/lib/logic/persistence-validation";
 import { extractTypeScriptLogic } from "../../../src/lib/logic/typescript-extractor";
-import { extractJavaLogic } from "../../../src/lib/logic/java-extractor";
-import { extractSpringEvidence } from "../../../src/lib/logic/java-spring";
+import { extractJavaLogic, normalizeJavaCfgResult } from "../../../src/lib/logic/java-extractor";
+import { extractSpringEvidence, normalizeSpringEvidence } from "../../../src/lib/logic/java-spring";
+import { parseJavaRaw } from "../../../src/lib/logic/java-parser-client.cjs";
+import { LOGIC_LIMITS } from "../../../src/lib/logic/contracts";
 
 const connectionString = assertDedicatedIntegrationDatabaseUrl(process.env.REPOCOMPASS_TEST_DATABASE_URL);
 let pool: Pool | undefined;
@@ -190,5 +192,78 @@ describe("M13.2 session-bound logic persistence", () => {
     if (javaBatch[0].kind === "extracted") javaBatch[0].spring = { kind: "skipped", reason: "resource_limit" };
     value(await persistLogicBatch(logicAttempt(java), javaBatch, session()));
     expect(value(await completeLogicRun(logicAttempt(java), session()))).toMatchObject({ status: "partial", coverageReasons: ["resource_limit"], functionsTotal: 1 });
+  });
+
+  it("publishes exact-ceiling Spring evidence through canonical JSONB storage and rejects overflow and tampering", async () => {
+    const source = "class A { void a(){" + "a".repeat(61_765) + ".x();} void b(){int x=0; x++;} }";
+    const scope = await snapshot([{ path: "A.java", source }]);
+    const run = await start(await runFor(scope, "spring"));
+    const attempt = logicAttempt(run);
+    const [manifest] = value(await getLogicManifest(attempt, session()));
+    const file = value(await getLogicSource(attempt, manifest.fileId, session()));
+    const cfg = normalizeJavaCfgResult(await parseJavaRaw(source, { mode: "cfg" }), fileIdentity(run, file), source, 1);
+    const spring = normalizeSpringEvidence(await parseJavaRaw(source, { mode: "spring" }), fileIdentity(run, file, true), source, 1);
+    const input = { fileId: file.fileId, ordinal: file.ordinal, contentSha256: file.contentSha256, kind: "extracted" as const, cfg, spring };
+    expect(spring.coverage).toBe("complete");
+    expect(jsonBytes(spring)).toBe(LOGIC_LIMITS.responseBytesPerFunction);
+    const overflow = { ...input, spring: { ...spring, usage: { ...spring.usage, elapsedMs: 10 } } };
+    expect(await persistLogicBatch(attempt, [overflow], session())).toEqual({ kind: "resource_limit" });
+    expect((await db().query("SELECT files_processed FROM logic_runs WHERE id=$1", [run.id])).rows[0].files_processed).toBe(0);
+    expect(value(await persistLogicBatch(attempt, [input], session()))).toMatchObject({ filesProcessed: 1, astNodesVisited: 175, elapsedMs: 2 });
+    const facts = (await db().query<{ bytes: number; evidence: unknown }>(`SELECT octet_length(spring_evidence::text) AS bytes,
+      spring_evidence AS evidence FROM logic_file_results WHERE run_id=$1`, [run.id])).rows[0];
+    expect(facts.bytes).toBeLessThanOrEqual(LOGIC_LIMITS.responseBytesPerFunction);
+    const callOrdinal = spring.evidence.findIndex(item => item.kind === "call");
+    const call = spring.evidence[callOrdinal];
+    if (call?.kind !== "call" || call.receiverExpression === null) throw new Error("Missing receiver fixture.");
+    const path = ["evidence", String(callOrdinal), "receiverExpression"];
+    // Add ASCII bytes to cross the actual canonical JSONB payload cap by one.
+    const canonicalOverflow = call.receiverExpression + "a".repeat(LOGIC_LIMITS.responseBytesPerFunction - facts.bytes + 1);
+    await expect(db().query("UPDATE logic_file_results SET spring_evidence=jsonb_set(spring_evidence,$2::text[],to_jsonb($3::text)) WHERE run_id=$1",
+      [run.id, path, canonicalOverflow])).rejects.toMatchObject({ code: "23514", constraint: "logic_file_results_spring_payload_check" });
+    await db().query("UPDATE logic_file_results SET spring_evidence=jsonb_set(spring_evidence,$2::text[],to_jsonb($3::text)) WHERE run_id=$1",
+      [run.id, path, "b" + call.receiverExpression.slice(1)]);
+    expect(await completeLogicRun(attempt, session())).toEqual({ kind: "invalid_input" });
+    expect(value(await getPublishedLogicRun(scope, { pool: db() }))).toBeNull();
+    expect((await db().query("SELECT status FROM logic_runs WHERE id=$1", [run.id])).rows[0].status).toBe("running");
+    await db().query("UPDATE logic_file_results SET spring_evidence=$2::jsonb WHERE run_id=$1", [run.id, JSON.stringify(facts.evidence)]);
+    expect(value(await completeLogicRun(attempt, session()))).toMatchObject({ status: "succeeded", astNodesVisited: 175, elapsedMs: 2 });
+    expect(value(await getPublishedLogicRun({ ...scope, runId: run.id }, { pool: db() }))?.id).toBe(run.id);
+  });
+
+  it("recovers a schema-valid unsupported running version without clearing history and allows another claim", async () => {
+    const scope = await snapshot([{ path: "a.ts", source: "function f(){return 1;}" }]);
+    const prior = await start(await runFor(scope));
+    value(await persistLogicBatch(logicAttempt(prior), await inputs(prior), session()));
+    value(await completeLogicRun(logicAttempt(prior), session()));
+    const interrupted = await start(await runFor(scope, "java"));
+    const attempt = logicAttempt(interrupted);
+    value(await persistLogicBatch(attempt, await inputs(interrupted), session()));
+    await db().query("UPDATE logic_runs SET pipeline_version=$2 WHERE id=$1", [interrupted.id, "repo-logic-m13.2-previous"]);
+    const queued = await runFor(scope, "spring");
+    expect(await claimNextQueuedLogicRun(session())).toEqual({ kind: "empty" });
+
+    // Simulate loss at the pre-commit ownership check while retaining the real
+    // connection for rollback. The terminal update must not escape the transaction.
+    const held = session(); let checks = 0;
+    const unstable = { client: held.client, assertHeld: async () => ++checks < 3 && await held.assertHeld() };
+    expect(await recoverInterruptedLogicRun(unstable)).toEqual({ kind: "worker_lock_lost" });
+    expect((await db().query("SELECT status FROM logic_runs WHERE id=$1", [interrupted.id])).rows[0].status).toBe("running");
+    expect(await claimNextQueuedLogicRun(session())).toEqual({ kind: "empty" });
+
+    expect(value(await recoverInterruptedLogicRun(session()))).toMatchObject({ id: interrupted.id, status: "failed", failureCode: "logic_unavailable", attemptCount: 1, filesProcessed: 1 });
+    expect((await db().query("SELECT count(*)::int AS count FROM logic_file_results WHERE run_id=$1", [interrupted.id])).rows[0].count).toBe(1);
+    expect(await retryFailedLogicRun(attempt, session())).toEqual({ kind: "identity_conflict" });
+    expect(value(await getPublishedLogicRun({ ...scope, runId: prior.id }, { pool: db() }))?.id).toBe(prior.id);
+
+    const stale = session();
+    await lock?.release();
+    lock = undefined;
+    expect(await recoverInterruptedLogicRun(stale)).toEqual({ kind: "worker_lock_lost" });
+    expect(await startLogicRun(logicAttempt(queued), stale)).toEqual({ kind: "worker_lock_lost" });
+    const acquired = await acquireIndexingWorkerLock(db());
+    if (acquired.kind !== "acquired") throw new Error("Dedicated integration worker lock unavailable.");
+    lock = acquired.lock;
+    expect(value(await claimNextQueuedLogicRun(session()))).toMatchObject({ id: queued.id, status: "running", attemptCount: 1 });
   });
 });

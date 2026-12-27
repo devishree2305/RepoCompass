@@ -5,8 +5,8 @@ import { getPool } from "../db/pool";
 import type { AcquiredWorkerLockSession } from "../indexing/lifecycle";
 import { LOGIC_LIMITS, type LogicRange } from "./contracts";
 import { LOGIC_PERSISTENCE_LIMITS, InvalidLogicInput, LogicBudgetExceeded, copyJson, fileIdentity, integer, isHash, isUuid,
-  logicVersions, requireBudget, requireInput, supportedVersions, validateFileInput, validateTotals,
-  type Coverage, type FileSource, type LogicFileInput, type LogicProfile, type LogicVersions, type ManifestFile, type ValidatedFile } from "./persistence-validation";
+  logicVersions, requireBudget, requireInput, supportedVersions, validateFileInput, validateStoredFileInput, validateTotals,
+  type Coverage, type FileSource, type LogicFileInput, type LogicProfile, type LogicVersions, type ManifestFile, type StoredLogicFileInput, type ValidatedFile } from "./persistence-validation";
 
 type Client = Pick<PoolClient, "query">;
 export type LogicRunStatus = "queued" | "running" | "succeeded" | "partial" | "failed";
@@ -254,8 +254,8 @@ async function storageWithinBudget(client: Client, runId: string) {
   if (!facts?.within) refuse("resource_limit");
 }
 
-function checkedFile(input: LogicFileInput, source: FileSource, run: LogicRun) {
-  try { return validateFileInput(input, source, run); }
+function checkedFile(validate: () => ValidatedFile) {
+  try { return validate(); }
   catch (error) {
     if (error instanceof LogicBudgetExceeded || (error instanceof Error && ["resource_limit", "result_size_limit"].includes(error.message))) throw new LogicBudgetExceeded();
     throw new InvalidLogicInput();
@@ -281,7 +281,8 @@ export async function persistLogicBatch(attempt: LogicAttempt, values: readonly 
       const input = inputs[i], file = files[run.filesProcessed + i];
       if (input.ordinal !== file.ordinal || input.fileId !== file.fileId) refuse("progress_conflict");
       if (input.kind === "extracted") requireBudget(file.storedBytes !== null && file.storedBytes <= LOGIC_LIMITS.sourceBytesPerFile && sourceBytes + file.storedBytes <= LOGIC_LIMITS.sourceBytesPerRun);
-      const accepted = checkedFile(input, await loadSource(client, run, file, input.kind === "extracted"), run);
+      const source = await loadSource(client, run, file, input.kind === "extracted");
+      const accepted = checkedFile(() => validateFileInput(input, source, run));
       sourceBytes += accepted.usage.sourceBytes; astNodes += accepted.usage.astNodesVisited; functions += accepted.usage.functions;
       elapsed += accepted.usage.elapsedMs; resultBytes += accepted.resultBytes; batchFunctionBytes += accepted.functionBytes;
       validateTotals(run.filesProcessed + i + 1, sourceBytes, astNodes, functions, elapsed, batchFunctionBytes, resultBytes);
@@ -300,7 +301,7 @@ export async function persistLogicBatch(attempt: LogicAttempt, values: readonly 
 interface StoredFile {
   id: string; fileId: string; ordinal: number; language: ManifestFile["language"]; contentSha256: string | null; coverage: Coverage;
   reasons: string[]; functionCount: number; sourceBytes: number; astNodesVisited: number; elapsedMs: number; diagnostics: unknown;
-  springCoverage: Coverage | null; springReasons: string[]; springEvidence: { declarations: { definition: unknown }[]; evidence: unknown[]; endpoints: unknown[]; diagnostics: unknown[] } | null;
+  springCoverage: Coverage | null; springReasons: string[]; springEvidence: unknown;
 }
 interface StoredFunction {
   functionKey: string; name: string | null; coverage: Coverage; reasons: string[]; ordinal: number;
@@ -316,15 +317,15 @@ async function readStoredFunctions(client: Client, run: LogicRun, file: Manifest
     [resultId, run.id, run.snapshotId, file.fileId])).rows;
 }
 
-/** Revalidate row shapes and evidence using the persisted combined observation. The
- * individual Java-mode timings are not stored; only their combined accounting is claimed. */
+/** Revalidate retained row shapes, source, evidence and combined usage without
+ * reconstructing individual Java-mode responses whose observations were not stored. */
 async function validateStored(client: Client, run: LogicRun, file: ManifestFile, stored: StoredFile): Promise<ValidatedFile> {
   if (stored.fileId !== file.fileId || stored.ordinal !== file.ordinal || stored.language !== file.language || stored.contentSha256 !== file.contentSha256) refuse("progress_conflict");
   const rows = await readStoredFunctions(client, run, file, stored.id);
   if (rows.length !== stored.functionCount || rows.some((row, index) => row.ordinal !== index)) refuse("progress_conflict");
   const base = { fileId: file.fileId, ordinal: file.ordinal, contentSha256: file.contentSha256 };
   const skipReason = stored.reasons[0];
-  let input: LogicFileInput;
+  let input: StoredLogicFileInput;
   if (stored.coverage === "unsupported" && stored.reasons.length === 1 && ["source_unavailable", "resource_limit", "invalid_source"].includes(skipReason) &&
       rows.length === 0 && stored.sourceBytes === 0 && stored.astNodesVisited === 0 && stored.elapsedMs === 0 && stored.springEvidence === null) {
     input = { ...base, kind: "skipped", reason: skipReason as "source_unavailable" | "resource_limit" | "invalid_source" };
@@ -333,14 +334,14 @@ async function validateStored(client: Client, run: LogicRun, file: ManifestFile,
     const functions = rows.map(row => ({ file: identity, definition: { id: row.functionKey, name: row.name, declaration: row.declaration, body: row.body },
       coverage: row.coverage, reasons: row.reasons, graph: row.graph }));
     const spring = stored.springEvidence;
-    input = { ...base, kind: "extracted", cfg: { coverage: stored.coverage, reasons: stored.reasons, functions,
-      ...(file.language === "java" ? { diagnostics: stored.diagnostics } : {}), usage: { sourceBytes: stored.sourceBytes,
-        astNodesVisited: spring ? 0 : stored.astNodesVisited, functions: rows.length, elapsedMs: stored.elapsedMs } },
-      spring: spring ? { file: fileIdentity(run, file, true), coverage: stored.springCoverage, reasons: stored.springReasons, ...spring,
-        usage: { sourceBytes: stored.sourceBytes, astNodesVisited: stored.astNodesVisited, functions: spring.declarations.filter(item => item.definition !== null).length, elapsedMs: 0 } } :
+    input = { ...base, kind: "stored", cfg: { coverage: stored.coverage, reasons: stored.reasons, functions,
+      ...(file.language === "java" ? { diagnostics: stored.diagnostics } : {}) },
+      usage: { sourceBytes: stored.sourceBytes, astNodesVisited: stored.astNodesVisited, functions: rows.length, elapsedMs: stored.elapsedMs },
+      spring: spring !== null ? { coverage: stored.springCoverage, reasons: stored.springReasons, envelope: spring } :
         stored.springCoverage === "unsupported" && stored.springReasons.length === 1 && stored.springReasons[0] === "resource_limit" ? { kind: "skipped", reason: "resource_limit" } : null };
   }
-  const checked = checkedFile(input, await loadSource(client, run, file, input.kind === "extracted"), run);
+  const source = await loadSource(client, run, file, input.kind === "stored");
+  const checked = checkedFile(() => validateStoredFileInput(input, source, run));
   if (checked.coverage !== stored.coverage || checked.springCoverage !== stored.springCoverage ||
       JSON.stringify(checked.springReasons) !== JSON.stringify(stored.springReasons) || checked.usage.sourceBytes !== stored.sourceBytes ||
       checked.usage.astNodesVisited !== stored.astNodesVisited || checked.usage.elapsedMs !== stored.elapsedMs ||
@@ -423,8 +424,8 @@ export async function recoverInterruptedLogicRun(session: AcquiredWorkerLockSess
   return transact(session, async client => {
     const run = (await client.query<LogicRun>(`SELECT ${RUN_PROJECTION} FROM logic_runs WHERE status='running' FOR UPDATE LIMIT 1`)).rows[0];
     if (!run) return ok(null);
-    if (!supportedVersions(run)) refuse("identity_conflict");
-    if (run.attemptCount < LOGIC_PERSISTENCE_LIMITS.attempts) {
+    const supported = supportedVersions(run);
+    if (supported && run.attemptCount < LOGIC_PERSISTENCE_LIMITS.attempts) {
       const snapshot = await client.query<{ status: string }>("SELECT status FROM indexing_jobs WHERE id=$1 AND repository_id=$2 FOR SHARE", [run.snapshotId, run.repositoryId]);
       if (snapshot.rows[0]?.status === "succeeded") {
         // A mismatched immutable manifest cannot be retried. Fail it explicitly to
@@ -433,8 +434,12 @@ export async function recoverInterruptedLogicRun(session: AcquiredWorkerLockSess
         catch (error) { if (!(error instanceof Rejected && error.kind === "identity_conflict")) throw error; }
       }
     }
-    const failed = (await client.query<LogicRun>(`UPDATE logic_runs SET status='failed',finished_at=clock_timestamp(),failure_code='logic_interrupted'
-      WHERE id=$1 AND status='running' AND attempt_count=$2 RETURNING ${RUN_PROJECTION}`, [run.id, run.attemptCount])).rows[0];
+    // Unsupported versions can release the global running slot through a generic
+    // terminal transition. Their stored evidence and prior publications are untouched.
+    const scope = logicAttempt(run);
+    const failed = (await client.query<LogicRun>(`UPDATE logic_runs SET status='failed',finished_at=clock_timestamp(),failure_code=$4
+      WHERE ${SCOPE} AND status='running' AND attempt_count=$5 RETURNING ${RUN_PROJECTION}`,
+      [...scopeValues(scope), supported ? "logic_interrupted" : "logic_unavailable", scope.attemptCount])).rows[0];
     if (!failed) refuse("invalid_transition"); return ok(failed);
   });
 }

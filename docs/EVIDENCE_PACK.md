@@ -82,6 +82,10 @@ Dated summary rows, separated by milestone when multiple checkpoints occur on th
 
 ## Stage 1 — Understand
 
+M13.2.3 owner approved correction of both M13.2.2 P2 findings and limited work to persistence review remediation. Reverified baseline `2dfd8f9a2b190514ba431c934193f5e93c5210fb`, CI #48 and draft PR #15, with prior receipts preserved. Scope covers accepted Spring response sizing, unsupported interrupted version recovery and regressions.
+
+M13.2.2 owner requested independent correctness and security review of delivered persistence candidate `2dfd8f9a2b190514ba431c934193f5e93c5210fb`, with any confirmed findings returned for owner approval before implementation changes. Scope includes transaction and lock ownership, version recovery, source evidence, publication and rollback. PR #15 remains draft.
+
 M13.2 owner accepted M13.1.1 with documented caveats, authorized persistence only and required exact-head baseline verification, source-pinned deterministic selection, lock-bound writes, resource ceilings and immutable publication. Existing draft PR #15 and protected refs retained. No local or hosted database execution, staging or delivery authorized in this checkpoint.
 
 M13.1.1 owner approved 0004 execution exclusively in disposable GitHub Actions PostgreSQL, scoped delivery, draft PR and exact-head CI/review. Local and hosted databases, production grants, merge and M13.2 remain gated.
@@ -134,6 +138,10 @@ M10.1 inspected the merged application, package scripts, environment template, w
 M10.2 accepted idle suspension for a bounded demonstration after inspecting Render free limits, native Node support and database connection modes. Internal PostgreSQL TLS cannot verify host identity. The selected plan uses the external direct TLS endpoint with restricted IP access or Supabase session-mode fallback. Actual resource fit and hosted recovery remain unverified.
 
 ## Stage 2 — Plan
+
+M13.2.3 separated original parser-response limits from persisted-envelope revalidation and combined usage while reusing shared source/semantic normalization. Chose a terminal `logic_unavailable` transition for unsupported interrupted versions under the same advisory-lock transaction and scoped attempt predicate. No new schema or dependency required.
+
+M13.2.2 independently traced the committed persistence and validation functions against migration 0004, M11/M12 validators and advisory-lock lifecycle. Selected database-free probes for stored-result reconstruction at the byte ceiling and recovery of a schema-valid unsupported running version. Existing isolated CI receipts supplied database execution evidence.
 
 M13.2 reused the shared pool and advisory-lock patterns, existing M11 contracts and M12 Spring normalization. Selected the bounded versioned manifest, attempt-scoped transaction, atomic contiguous batch, finalization revalidation and prior-publication preservation design. No migration, dependency, worker integration, API or UI additions. See [M13.2 evidence](M13_LOGIC_PERSISTENCE_PLAN.md#m132-logic-persistence-implementation).
 
@@ -220,6 +228,10 @@ M10.1 researched persistent hosting and PostgreSQL combinations using official p
 M10.2 selected a single public gateway within the Render service, with private loopback Next, independent owner login, short Secure/HttpOnly/SameSite session, exact route and origin checks, global ingress bounds and bearer injection. No redesign of indexing or durable admission was required. [Blueprint and setup](M10_RENDER_SETUP.md).
 
 ## Stage 3 — Build
+
+M13.2.3 updated Java syntax/Spring normalization and the two persistence modules. Original admission ceilings and canonical JSONB limits retained, finalization consumes stored envelope and combined observations, and unsupported-version recovery releases the running slot without requeue or child deletion. Added five focused unit regressions and two disposable PostgreSQL integration cases.
+
+M13.2.2 inspected the committed implementation and migration interaction in full. Confirmed locally reproducible defects require owner approval before proposed code or regression-test changes. No implementation changes in this review checkpoint.
 
 M13.2 implemented [persistence](../src/lib/logic/persistence.ts) and [evidence validation](../src/lib/logic/persistence-validation.ts), known version profiles, scoped run creation/claim, manifest/source admission, bounded batch insert and counters, exact source/graph/Spring validation, terminal publication, failed-run retry and recovery, and scoped published selection. Added 11 unit tests and five opt-in PostgreSQL integration tests. No existing migrations or application dependencies changed.
 
@@ -363,6 +375,10 @@ The application restricts its own process usage and requires a free-plan acknowl
 M10.2 implemented the dependency-free [gateway](../scripts/render-gateway.mjs) and [launcher](../scripts/render-start.mjs), including runtime asset validation, bounded ingress and health monitoring for prolonged worker unavailability following deploy overlap or session loss. The configuration pins a Node 22 patch and uses no paid resource or automatic deployment.
 
 ## Stage 4 — Test
+
+M13.2.3 focused persistence 16/16, full focused logic 252/252 and full default 1,082/1,082 across 78 files passed with lint and typecheck. Exact 65,536-byte Spring response remains publishable after finalization using a mocked transaction and real parsed source evidence. Former reconstructed response was 65,537 bytes. Overflow, tampering, lock loss, stale session, concurrent use and failed rollback regressions passed. Isolated Windows build initially encountered a missing dependency in the disposable copy, then passed after refresh, with relocated Java syntax/CFG/Spring topology, Unicode and missing/corrupt asset recovery smoke. Two new integration cases compile, expected CI total 48. See [remediation verification](M13_LOGIC_PERSISTENCE_PLAN.md#local-verification-and-corrective-review).
+
+M13.2.1 delivery [CI #48](https://github.com/devishree2305/RepoCompass/actions/runs/51916240066) independently verified during M13.2.2 on `2dfd8f9a2b190514ba431c934193f5e93c5210fb`. Both jobs passed, including 1,077/1,077 unit tests and 46/46 disposable PostgreSQL 17.12 integration tests after ordered migrations 0001–0004. Linux locked installation, lint/typecheck/build and Java production smoke passed. Fresh local persistence focus 11/11. Separate synthetic, database-free probes reproduced admitted Spring result rejection on finalization and unsupported-version recovery blocking. Details in [M13.2.2 review](M13_LOGIC_PERSISTENCE_PLAN.md#m1322-independent-correctness-and-security-review).
 
 M13.2 focused logic 247/247 across seven files, full 1077/1077 across 78 files, lint/typecheck passed. Isolated Windows production build and relocated Java syntax/CFG/Spring smoke passed, including exact Unicode ranges, topology, missing/corrupt assets and recovery. Copied and verified 236 build inputs and used the existing installed dependency tree. Five new PostgreSQL tests compile, with execution pending the authorized disposable CI gate. No database connection occurred. [Validation evidence](M13_LOGIC_PERSISTENCE_PLAN.md#validation-and-review).
 
@@ -782,6 +798,10 @@ The owner authorized documentation, commit and normal feature-branch push. Broad
 
 ## Stage 5 — Review
 
+M13.2.3 invoked RepoCompass review skill to reassess the two P2 findings. Both are corrected and covered locally. Shared semantic checks, original admission limits, stored payload ceilings and exact combined observations preserved. Unsupported-version recovery uses a scoped terminal update with existing sanitized code and retains rows. No remaining confirmed blocking issue in local corrective review. New disposable CI and independent review remain acceptance gates. Actual `gpt-6.2-sol` / `high` verified from local turn metadata.
+
+M13.2.2 invoked RepoCompass review skill in a fresh turn. Verdict changes required, with two confirmed P2 findings. A 65,536-byte accepted Spring response grows to 65,537 bytes after reconstruction of combined observations, causing finalization rollback. An unsupported but schema-valid running version cannot be failed through recovery and occupies the global running slot. Findings reproduced with actual synthetic parser evidence and mocked query results as applicable. No real database connection in review. Exact candidate has two open findings pending owner review, so a zero-finding PR receipt is inappropriate. See [findings and limits](M13_LOGIC_PERSISTENCE_PLAN.md#confirmed-findings).
+
 M13.2 RepoCompass review skill examined transaction identity, rollback and retries, manifest/source integrity, exact graph and Spring evidence, resource accounting, publication and JSONB ceilings. Tightened source-backed node labels, admission of source text, Spring deferral, source type/extension checks, claim progress and canonical payload sizing. No remaining confirmed blocking defect in local review. Runtime PostgreSQL acceptance remains pending. Actual `gpt-6.2-sol` / `high` metadata recorded in Model Usage.
 
 M13.1.1 RepoCompass review skill rechecked FK scope, identity, lifecycle, coverage, payload caps, publication, security-invoker view and least-privilege requirements. Corrected shortened/swapped manifest gaps. Fresh [Codex review](https://github.com/devishree2305/RepoCompass/pull/15#issuecomment-8087083229) completed on exact candidate with zero findings and unresolved findings; no inline threads. Ready with caveats for owner acceptance.
@@ -958,6 +978,10 @@ The independent reviewer reused the repository-local `repocompass-review` skill.
 
 ## Stage 6 — Document
 
+M13.2.3 updated architecture, plan, Evidence Pack and Model Usage with before/after reproductions, five unit and two integration regressions, actual metadata and outstanding acceptance gates. Preserved M13.2.1 CI and M13.2.2 independent review receipts and all eight lifecycle stages. [Remediation evidence](M13_LOGIC_PERSISTENCE_PLAN.md#m1323-logic-persistence-review-remediation).
+
+M13.2.2 preserved the M13.2.1 acceptance receipt and recorded the independent review scope, findings, reproduction evidence and proposed corrections in the M13 plan, updated milestone status, and reconciled actual model/effort metadata in Model Usage. All eight stages and historical V1 evidence retained.
+
 M13.2 updated architecture, implementation plan, migration README, [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md#m132-logic-persistence-implementation), Evidence Pack and Model Usage. Recorded actual local validation, M13.1.1 owner acceptance, known parser-evidence limitations and outstanding isolated CI gate. All eight stages and historical V1 evidence retained.
 
 M13.1.1 review and delivery evidence recorded in [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md#m1311-isolated-delivery-and-acceptance), Model Usage, implementation plan and migration README. All eight stages preserved.
@@ -1075,6 +1099,10 @@ Consolidated the frontend architecture, offline validation, generated design evi
 
 ## Stage 7 — Ship
 
+M13.2.3 stops at local owner review. Existing draft PR #15 and reviewed candidate retained. Proposed commit `fix: reconcile persisted logic evidence and recover unsupported runs`. Corrections and receipts remain uncommitted. No staging, push or merge.
+
+M13.2.1 committed and pushed the eleven approved files as `2dfd8f9a2b190514ba431c934193f5e93c5210fb` and updated existing [draft PR #15](https://github.com/devishree2305/RepoCompass/pull/15) with CI evidence. M13.2.2 reverified actual remote and protected refs and the unchanged `next-env.d.ts` hash. Review findings stop further delivery for owner approval. Candidate remains unchanged and review documentation is uncommitted.
+
 M13.2 stopped at owner review with local implementation and tests. No staging, commit, push, PR changes or merge. Existing draft PR #15 and exact accepted M13.1.1 revision retained. Proposed commit `feat: implement bounded logic persistence`. New CI and remote review await the next authorized delivery checkpoint.
 
 M13.1.1 staged nine approved files, verified whitespace, sensitive patterns, 39 local links and lifecycle stages, committed and pushed `a3f094dd272f99d8350b07fdfe603c58737368bf` normally, verified local/tracking/actual remote heads. Generated file excluded and hash preserved. Opened [draft PR #15](https://github.com/devishree2305/RepoCompass/pull/15) targeting release/v2, updated final CI/review receipt. No merge, production change or M13.2.
@@ -1164,6 +1192,10 @@ The owner authorized committing and normally pushing the RepoCompass Search work
 Backend commit `b5c2cc36e38bacd5c85468ee52f7982a4ce115b7` and feature commit `17cdca829bc022bfdd76a09433f90a54945f8ae2` delivered the backend and Explain/Groq integration. The latter, “feat: add grounded AI explanations with Groq integration”, changed 29 files with 1,683 insertions and 84 deletions. The owner reported the normal push and matching local/remote heads. Git history confirms [PR #7](https://github.com/devishree2305/RepoCompass/pull/7) merged as `2bc8fbc98a79c89f19d9fbbae17f0401d1ac4b54`. GitHub reports [CI run 49837939380](https://github.com/devishree2305/RepoCompass/actions/runs/49837939380) succeeded for lint, typecheck, unit tests, build and PostgreSQL integration. The connector returned no submitted reviews or inline review threads; no independent approval is inferred. The external ChatGPT-assisted review confirmed the feature SHA and file count. Delivery did not rerun tests or builds.
 
 ## Stage 8 — Automate
+
+M13.2.3 keeps the existing automated jobs and disposable PostgreSQL guard. Two prepared regression cases join the prior 46 integration cases on a future authorized delivery. Both exact-candidate CI jobs and independent review must be repeated after delivery. No new workflow or scheduled automation.
+
+M13.2.2 inspected both CI #48 job steps and actual logs through GitHub connector. Five isolated persistence cases extend the 41 baseline PostgreSQL tests, with the existing ordered migrations and disposable service guard. Fresh CI and independent review of a corrected candidate remain gated on owner-authorized remediation. No workflow or automation changes.
 
 M13.2 new integration tests follow the existing opt-in PostgreSQL discovery and disposable service guard. Existing Quality and PostgreSQL jobs, migration loop and security controls remain unchanged. Fresh locked Linux CI, 46 expected integration cases and exact-head review are delivery gates. No new workflow or scheduled automation created.
 
