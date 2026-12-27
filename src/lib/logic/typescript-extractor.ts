@@ -35,15 +35,17 @@ class FileBudget {
   readonly started = performance.now();
   visited = 0;
 
+  constructor(private readonly timeoutMs: number, private readonly maxAstNodes: number) {}
+
   check(): void {
-    if (performance.now() - this.started >= LOGIC_LIMITS.elapsedMsPerFile) {
+    if (performance.now() - this.started >= this.timeoutMs) {
       throw new ExtractionStop("parser_timeout");
     }
   }
 
   visit(): void {
     this.check();
-    if (this.visited >= LOGIC_LIMITS.astNodesPerFile) throw new ExtractionStop("resource_limit");
+    if (this.visited >= this.maxAstNodes) throw new ExtractionStop("resource_limit");
     this.visited++;
   }
 }
@@ -436,14 +438,19 @@ function unsupported(file: LogicFileIdentity, definition: LogicFunctionDefinitio
 }
 
 /** Syntax-only extraction over one caller-supplied, snapshot-pinned source. No compiler program or module host. */
-export function extractTypeScriptLogic(file: LogicFileIdentity, sourceText: string): TypeScriptLogicFileResult {
-  const budget = new FileBudget();
+export function extractTypeScriptLogic(file: LogicFileIdentity, sourceText: string,
+  options: { timeoutMs?: number; maxAstNodes?: number } = {}): TypeScriptLogicFileResult {
+  const timeoutMs = options.timeoutMs ?? LOGIC_LIMITS.elapsedMsPerFile;
+  const maxAstNodes = options.maxAstNodes ?? LOGIC_LIMITS.astNodesPerFile;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > LOGIC_LIMITS.elapsedMsPerFile ||
+      !Number.isSafeInteger(maxAstNodes) || maxAstNodes < 1 || maxAstNodes > LOGIC_LIMITS.astNodesPerFile) throw new RangeError("Invalid logic parser budget.");
+  const budget = new FileBudget(timeoutMs, maxAstNodes);
   const functions: LogicFunctionResult[] = [];
   const reasons = new Set<LogicReason>();
   let sourceBytes = 0;
   const finish = (): TypeScriptLogicFileResult => {
     const elapsedMs = Math.ceil(performance.now() - budget.started);
-    if (elapsedMs >= LOGIC_LIMITS.elapsedMsPerFile) reasons.add("parser_timeout");
+    if (elapsedMs >= timeoutMs) reasons.add("parser_timeout");
     return {
       coverage: reasons.size === 0 ? "complete" : functions.some(result => result.graph !== null) ? "partial" : "unsupported",
       reasons: LOGIC_REASONS.filter(reason => reasons.has(reason)),

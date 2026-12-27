@@ -417,7 +417,7 @@ export function normalizeStoredSpringEvidence(raw: unknown, file: LogicFileIdent
 }
 
 export async function extractSpringEvidence(file: LogicFileIdentity, source: string,
-  options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<SpringEvidenceResult> {
+  options: { signal?: AbortSignal; timeoutMs?: number; maxAstNodes?: number } = {}): Promise<SpringEvidenceResult> {
   const started = performance.now();
   const elapsed = () => Math.ceil(performance.now() - started);
   const timeout = options.timeoutMs !== undefined && Number.isFinite(options.timeoutMs)
@@ -430,7 +430,7 @@ export async function extractSpringEvidence(file: LogicFileIdentity, source: str
   const remaining = timeout - (performance.now() - started);
   if (remaining <= 0) return failure(scoped, "parser_timeout", sourceBytes, 0, elapsed());
   let raw: unknown;
-  try { raw = await parseJavaRaw(source, { mode: "spring", signal: options.signal, timeoutMs: remaining }); }
+  try { raw = await parseJavaRaw(source, { mode: "spring", signal: options.signal, timeoutMs: remaining, maxAstNodes: options.maxAstNodes }); }
   catch { return failure(scoped, "parser_unavailable", sourceBytes, 0, elapsed()); }
   const result = normalizeSpringEvidence(raw, scoped, source, elapsed());
   result.usage.elapsedMs = elapsed();

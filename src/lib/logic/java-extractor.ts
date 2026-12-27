@@ -170,7 +170,7 @@ export function normalizeJavaCfgResult(raw: unknown, file: LogicFileIdentity, so
 
 /** Versioned Java CFG extraction over a single immutable source, using the existing isolated WASM worker. */
 export async function extractJavaLogic(file: LogicFileIdentity, source: string,
-  options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<JavaLogicFileResult> {
+  options: { signal?: AbortSignal; timeoutMs?: number; maxAstNodes?: number } = {}): Promise<JavaLogicFileResult> {
   const started = performance.now();
   const elapsed = () => Math.ceil(performance.now() - started);
   const timeout = options.timeoutMs !== undefined && Number.isFinite(options.timeoutMs)
@@ -185,7 +185,7 @@ export async function extractJavaLogic(file: LogicFileIdentity, source: string,
   const remaining = timeout - (performance.now() - started);
   if (remaining <= 0) return failure("parser_timeout", sourceBytes, 0, elapsed());
   let raw: unknown;
-  try { raw = await parseJavaRaw(source, { mode: "cfg", signal: options.signal, timeoutMs: remaining }); }
+  try { raw = await parseJavaRaw(source, { mode: "cfg", signal: options.signal, timeoutMs: remaining, maxAstNodes: options.maxAstNodes }); }
   catch { return failure("parser_unavailable", sourceBytes, 0, elapsed()); }
   const result = normalizeJavaCfgResult(raw, scopedFile, source, elapsed());
   result.usage.elapsedMs = elapsed();

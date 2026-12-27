@@ -24,7 +24,7 @@ type FailureKind = "invalid_input" | "not_found" | "snapshot_unavailable" | "ide
 export type ClaimLogicRunResult = LogicPersistenceResult<LogicRun> | { kind: "empty" };
 export interface CreateLogicRunInput { repositoryId: string; snapshotId: string; profile: LogicProfile }
 export const LOGIC_FAILURE_CODES = ["logic_interrupted", "logic_timeout", "logic_persistence_failed", "logic_unavailable", "unknown_error"] as const;
-type FailureCode = (typeof LOGIC_FAILURE_CODES)[number];
+export type LogicFailureCode = (typeof LOGIC_FAILURE_CODES)[number];
 
 const RUN_PROJECTION = `id, repository_id AS "repositoryId", snapshot_id AS "snapshotId", schema_version AS "schemaVersion",
   pipeline_version AS "pipelineVersion", typescript_extractor_version AS "typescriptExtractorVersion",
@@ -150,8 +150,10 @@ async function runningRun(client: Client, attempt: LogicAttempt, deadline = true
 export async function createLogicRun(input: CreateLogicRunInput, session: AcquiredWorkerLockSession): Promise<LogicPersistenceResult<{ run: LogicRun; created: boolean }>> {
   if (!input || !isUuid(input.repositoryId) || !isUuid(input.snapshotId) || !["typescript", "java", "spring"].includes(input.profile)) return { kind: "invalid_input" };
   const { repositoryId, snapshotId, profile } = input;
-  const v = logicVersions(profile);
-  return transact(session, async client => {
+  return transact(session, async client => ok(await createRun(client, repositoryId, snapshotId, logicVersions(profile))));
+}
+
+async function createRun(client: Client, repositoryId: string, snapshotId: string, v: LogicVersions) {
     await successfulSnapshot(client, repositoryId, snapshotId);
     const selected = await manifest(client, snapshotId, v.javaCfgExtractorVersion !== null);
     const versionValues = [snapshotId, v.schemaVersion, v.pipelineVersion, v.typescriptExtractorVersion, v.javaCfgExtractorVersion, v.springExtractorVersion];
@@ -165,24 +167,45 @@ export async function createLogicRun(input: CreateLogicRunInput, session: Acquir
       WHERE snapshot_id=$1 AND schema_version=$2 AND pipeline_version=$3 AND typescript_extractor_version=$4
       AND java_cfg_extractor_version IS NOT DISTINCT FROM $5::text AND spring_extractor_version IS NOT DISTINCT FROM $6::text FOR UPDATE`, versionValues)).rows[0];
     if (!existing || existing.repositoryId !== repositoryId || existing.eligibleFilesTotal !== selected.eligible || existing.filesTotal !== selected.files.length) refuse("identity_conflict");
-    return ok({ run: existing, created: inserted.rows.length === 1 });
+    return { run: existing, created: inserted.rows.length === 1 };
+}
+
+/** Admit a bounded, deterministic prefix of successful snapshots missing this exact profile. */
+export async function reconcileSuccessfulLogicSnapshots(profile: LogicProfile, session: AcquiredWorkerLockSession): Promise<LogicPersistenceResult<{ examined: number; scheduled: number }>> {
+  if (!["typescript", "java", "spring"].includes(profile)) return { kind: "invalid_input" };
+  const v = logicVersions(profile);
+  return transact(session, async client => {
+    const candidates = await client.query<{ repositoryId: string; snapshotId: string }>(`SELECT job.repository_id AS "repositoryId",job.id AS "snapshotId"
+      FROM indexing_jobs job WHERE job.status='succeeded' AND NOT EXISTS (
+        SELECT 1 FROM logic_runs run WHERE run.snapshot_id=job.id AND run.schema_version=$1 AND run.pipeline_version=$2
+          AND run.typescript_extractor_version=$3 AND run.java_cfg_extractor_version IS NOT DISTINCT FROM $4::text
+          AND run.spring_extractor_version IS NOT DISTINCT FROM $5::text)
+      ORDER BY job.finished_at,job.id LIMIT $6`, [v.schemaVersion, v.pipelineVersion, v.typescriptExtractorVersion,
+      v.javaCfgExtractorVersion, v.springExtractorVersion, LOGIC_PERSISTENCE_LIMITS.batchFiles]);
+    let scheduled = 0;
+    for (const candidate of candidates.rows) {
+      const result = await createRun(client, candidate.repositoryId, candidate.snapshotId, v);
+      if (result.created) scheduled++;
+    }
+    return ok({ examined: candidates.rows.length, scheduled });
   });
 }
 
-async function claim(session: AcquiredWorkerLockSession, scope?: LogicRunScope): Promise<ClaimLogicRunResult> {
+async function claim(session: AcquiredWorkerLockSession, scope?: LogicRunScope, profile?: LogicProfile): Promise<ClaimLogicRunResult> {
   return transact(session, async client => {
-    const v = logicVersions("spring");
+    const v = logicVersions(profile ?? "spring");
     const selected = (await client.query<LogicRun>(`SELECT ${RUN_PROJECTION.split(",").map(part => part.trim().replace(/^([a-z_]+)/, "run.$1")).join(", ")}
       FROM logic_runs run JOIN indexing_jobs snapshot ON snapshot.id=run.snapshot_id AND snapshot.repository_id=run.repository_id
       WHERE run.status='queued' AND snapshot.status='succeeded' AND run.attempt_count<3
       AND run.schema_version=$1 AND run.pipeline_version=$2 AND run.typescript_extractor_version=$3
       AND (run.java_cfg_extractor_version IS NULL OR run.java_cfg_extractor_version=$4)
       AND (run.spring_extractor_version IS NULL OR run.spring_extractor_version=$5)
+      AND (NOT $9::boolean OR (run.java_cfg_extractor_version IS NOT DISTINCT FROM $4::text AND run.spring_extractor_version IS NOT DISTINCT FROM $5::text))
       AND NOT EXISTS (SELECT 1 FROM logic_runs WHERE status='running')
       AND ($6::uuid IS NULL OR run.id=$6 AND run.repository_id=$7 AND run.snapshot_id=$8)
       ORDER BY run.created_at,run.id FOR UPDATE OF run SKIP LOCKED LIMIT 1`,
       [v.schemaVersion, v.pipelineVersion, v.typescriptExtractorVersion, v.javaCfgExtractorVersion, v.springExtractorVersion,
-        scope?.runId ?? null, scope?.repositoryId ?? null, scope?.snapshotId ?? null])).rows[0];
+        scope?.runId ?? null, scope?.repositoryId ?? null, scope?.snapshotId ?? null, profile !== undefined])).rows[0];
     if (!selected) return { kind: "empty" } as const;
     await successfulSnapshot(client, selected.repositoryId, selected.snapshotId);
     await currentManifest(client, selected);
@@ -193,7 +216,10 @@ async function claim(session: AcquiredWorkerLockSession, scope?: LogicRunScope):
     return ok(updated);
   });
 }
-export function claimNextQueuedLogicRun(session: AcquiredWorkerLockSession): Promise<ClaimLogicRunResult> { return claim(session); }
+export function claimNextQueuedLogicRun(session: AcquiredWorkerLockSession, profile?: LogicProfile): Promise<ClaimLogicRunResult> {
+  if (profile !== undefined && !["typescript", "java", "spring"].includes(profile)) return Promise.resolve({ kind: "invalid_input" });
+  return claim(session, undefined, profile);
+}
 export function startLogicRun(scope: LogicRunScope, session: AcquiredWorkerLockSession): Promise<ClaimLogicRunResult> {
   return validScope(scope) ? claim(session, { ...scope }) : Promise.resolve({ kind: "invalid_input" });
 }
@@ -246,11 +272,11 @@ async function insertFile(client: Client, run: LogicRun, file: ValidatedFile) {
     body_start_offset,body_end_offset,body_start_line,body_start_column,body_end_line,body_end_column,graph) VALUES ${rows.join(",")}`, parameters);
 }
 
-async function storageWithinBudget(client: Client, runId: string) {
+async function storageWithinBudget(client: Client, runId: string, reserveBytes = 0) {
   const facts = (await client.query<{ within: boolean }>(`SELECT
     (SELECT coalesce(sum(octet_length(diagnostics::text)+coalesce(octet_length(spring_evidence::text),0)),0) FROM logic_file_results WHERE run_id=$1)
     + (SELECT coalesce(sum(octet_length(graph::text)),0) FROM logic_functions WHERE run_id=$1) <= $2 AS "within"`,
-    [runId, LOGIC_LIMITS.resultBytesPerRun])).rows[0];
+    [runId, LOGIC_LIMITS.resultBytesPerRun - reserveBytes])).rows[0];
   if (!facts?.within) refuse("resource_limit");
 }
 
@@ -288,7 +314,9 @@ export async function persistLogicBatch(attempt: LogicAttempt, values: readonly 
       validateTotals(run.filesProcessed + i + 1, sourceBytes, astNodes, functions, elapsed, batchFunctionBytes, resultBytes);
       await insertFile(client, run, accepted);
     }
-    await storageWithinBudget(client, run.id);
+    // Each remaining selected file needs at least the canonical empty diagnostics
+    // array, even when its extraction must be explicitly skipped.
+    await storageWithinBudget(client, run.id, 2 * (run.filesTotal - run.filesProcessed - inputs.length));
     const updated = (await client.query<LogicRun>(`UPDATE logic_runs SET files_processed=$4, functions_total=$5, source_bytes=$6,
       ast_nodes_visited=$7, result_bytes=$8, elapsed_ms=$9 WHERE ${SCOPE} AND status='running' AND attempt_count=$10
       AND ${DEADLINE} RETURNING ${RUN_PROJECTION}`, [...scopeValues(scope), run.filesProcessed + inputs.length, functions,
@@ -385,7 +413,7 @@ export async function completeLogicRun(attempt: LogicAttempt, session: AcquiredW
   });
 }
 
-export async function failLogicRun(attempt: LogicAttempt, code: FailureCode, session: AcquiredWorkerLockSession): Promise<LogicPersistenceResult<LogicRun>> {
+export async function failLogicRun(attempt: LogicAttempt, code: LogicFailureCode, session: AcquiredWorkerLockSession): Promise<LogicPersistenceResult<LogicRun>> {
   if (!validAttempt(attempt) || !LOGIC_FAILURE_CODES.includes(code)) return { kind: "invalid_input" };
   const scope = { ...attempt };
   return transact(session, async client => {

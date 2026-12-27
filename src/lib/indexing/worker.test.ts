@@ -6,7 +6,9 @@ import { GitHubApiError, type GitHubTreeEntry } from "../github/client";
 import { parseRepositoryUrl } from "../github/repository-url";
 import type { ClaimedIndexingJob, RecoverInterruptedJobsResult } from "./lifecycle";
 import type { ClaimedAnalysisRun } from "../analysis/persistence";
-import { createIndexingWorker, WORKER_LIMITS } from "./worker";
+import type { LogicRun } from "../logic/persistence";
+import { logicVersions } from "../logic/persistence-validation";
+import { createIndexingWorker, WORKER_LIMITS, type LogicQueueDependencies } from "./worker";
 
 const jobId = "9be2fc31-3bf1-4333-9b8f-1b343b9c21e3";
 const repositoryId = "e7c3f202-566b-4f6d-a360-e452ea408862";
@@ -34,6 +36,12 @@ function analysisJob(id = "a9e6247a-83de-46cf-bd2f-c3b6c5622340"): ClaimedAnalys
   return { id, repositoryId, snapshotId: jobId, pipelineVersion: "repo-analysis-m6.4.0", parserVersion: "typescript-5.9.3", status: "running", attemptCount: 1, filesTotal: 0, filesProcessed: 0, filesAnalyzed: 0, filesSkipped: 0, symbolsTotal: 0, referencesTotal: 0, coverageComplete: false, coverageReasons: [], coverageReport: null, failureCode: null };
 }
 
+function logicJob(): LogicRun {
+  return { id: "e607be26-1b6c-4fbf-a51d-81331186f564", repositoryId, snapshotId: jobId, ...logicVersions("java"),
+    status: "running", attemptCount: 1, eligibleFilesTotal: 0, filesTotal: 0, filesProcessed: 0, functionsTotal: 0,
+    sourceBytes: 0, astNodesVisited: 0, resultBytes: 0, elapsedMs: 0, coverageReasons: [], failureCode: null };
+}
+
 function entry(path: string, sha = blobSha, size = 4): GitHubTreeEntry {
   return { path, mode: "100644", type: "blob", sha, size };
 }
@@ -58,6 +66,9 @@ function fixture(options: {
   processAnalysisImpl?: (run: ClaimedAnalysisRun, session: import("./lifecycle").AcquiredWorkerLockSession, signal: AbortSignal, deadlineMs: number) => Promise<import("../analysis/worker").ProcessAnalysisResult>;
   deadlineMs?: number;
   concurrency?: number;
+  logicJobs?: LogicRun[];
+  processLogicImpl?: LogicQueueDependencies["process"];
+  recoverLogicImpl?: LogicQueueDependencies["recover"];
 } = {}) {
   const events: string[] = [];
   let held = options.lockHeld ?? (() => true);
@@ -92,6 +103,15 @@ function fixture(options: {
   });
   const reconcileAnalysis = vi.fn(async () => ({ kind: "reconciled" as const, examined: 0, scheduled: 0 }));
   const processAnalysis = vi.fn(options.processAnalysisImpl ?? (async () => { events.push("process-analysis"); return "completed" as const; }));
+  const logicJobs = [...(options.logicJobs ?? [])];
+  const recoverLogic = vi.fn(options.recoverLogicImpl ?? (async () => ({ kind: "ok" as const, value: null })));
+  const reconcileLogic = vi.fn(async () => ({ kind: "ok" as const, value: { examined: 0, scheduled: 0 } }));
+  const claimLogic = vi.fn(async () => {
+    events.push("claim-logic");
+    const next = logicJobs.shift();
+    return next ? { kind: "ok" as const, value: next } : { kind: "empty" as const };
+  });
+  const processLogic = vi.fn(options.processLogicImpl ?? (async () => { events.push("process-logic"); return "completed" as const; }));
   const content = Buffer.from("okay", "utf8");
   const bytesBySha = options.bytesBySha ?? new Map([[blobSha, content]]);
   const github = {
@@ -125,6 +145,7 @@ function fixture(options: {
     claimAnalysis,
     reconcileAnalysis,
     processAnalysis,
+    ...(options.logicJobs !== undefined ? { logic: { recover: recoverLogic, reconcile: reconcileLogic, claim: claimLogic, process: processLogic } } : {}),
     setFileTotal,
     persistBatch,
     complete,
@@ -144,12 +165,94 @@ function fixture(options: {
   });
   return {
     worker, client, events, claim, claimAnalysis, reconcileAnalysis, processAnalysis, github, recover, setFileTotal, persistBatch, complete, fail, createClient,
+    recoverLogic, reconcileLogic, claimLogic, processLogic,
     get tick() { return tick; },
     setLockHeld(value: boolean) { held = () => value; },
   };
 }
 
 describe("createIndexingWorker", () => {
+  it("keeps logic disabled by default, without logic recovery, admission, claims or schema queries", async () => {
+    const mock = fixture({ jobs: [], analysisJobs: [analysisJob()] });
+    try {
+      await mock.worker.start();
+      await waitFor(() => mock.processAnalysis.mock.calls.length === 1);
+      expect(mock.recoverLogic).not.toHaveBeenCalled();
+      expect(mock.reconcileLogic).not.toHaveBeenCalled();
+      expect(mock.claimLogic).not.toHaveBeenCalled();
+      expect(mock.client.query.mock.calls.every(([sql]) => !String(sql).includes("logic_"))).toBe(true);
+    } finally { await mock.worker.stop(); }
+  });
+
+  it("rotates indexing, analysis and logic under the same advisory lock when all queues have work", async () => {
+    const mock = fixture({ jobs: [job(), job()], analysisJobs: [analysisJob(), analysisJob()], logicJobs: [logicJob(), logicJob()] });
+    try {
+      await mock.worker.start();
+      await waitFor(() => mock.processLogic.mock.calls.length === 2);
+      expect(mock.events.filter(event => ["complete-indexing", "process-analysis", "process-logic"].includes(event))).toEqual([
+        "complete-indexing", "process-analysis", "process-logic", "complete-indexing", "process-analysis", "process-logic",
+      ]);
+      const session = mock.recoverLogic.mock.calls[0]?.[0];
+      expect(session).toMatchObject({ client: mock.client });
+      expect(mock.reconcileLogic).toHaveBeenCalledWith(session);
+      expect(mock.claimLogic).toHaveBeenCalledWith(session);
+      expect(mock.processLogic).toHaveBeenCalledWith(expect.objectContaining({ id: logicJob().id }), session, expect.any(AbortSignal), 60_000);
+      expect(mock.recoverLogic.mock.invocationCallOrder[0]).toBeLessThan(mock.claimLogic.mock.invocationCallOrder[0]);
+    } finally { await mock.worker.stop(); }
+  });
+
+  it("continues V1 work when enabled logic recovery is unavailable", async () => {
+    const mock = fixture({ logicJobs: [logicJob()], recoverLogicImpl: async () => ({ kind: "database_failure" }) });
+    try {
+      await mock.worker.start();
+      await waitFor(() => mock.complete.mock.calls.length > 0);
+      expect(mock.recoverLogic).toHaveBeenCalled();
+      expect(mock.claimLogic).not.toHaveBeenCalled();
+      expect(mock.worker.isReady()).toBe(true);
+    } finally { await mock.worker.stop(); }
+  });
+
+  it("cancels an active logic operation on shutdown and waits before releasing the lock", async () => {
+    let active = false, aborted = false;
+    const mock = fixture({ jobs: [], logicJobs: [logicJob()], processLogicImpl: async (_run, _session, signal) => {
+      active = true;
+      await new Promise<void>(resolve => {
+        if (signal.aborted) resolve();
+        else signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      aborted = signal.aborted;
+      return "interrupted";
+    } });
+    await mock.worker.start();
+    await waitFor(() => active);
+    await mock.worker.stop();
+    expect(aborted).toBe(true);
+    expect(mock.client.release).toHaveBeenCalledOnce();
+    expect(mock.processLogic).toHaveBeenCalledOnce();
+  });
+
+  it("aborts active logic and discards its session when the shared advisory lock is lost", async () => {
+    let active = false, aborted = false;
+    const mock = fixture({ jobs: [], logicJobs: [logicJob(), logicJob()], processLogicImpl: async (_run, _session, signal) => {
+      active = true;
+      await new Promise<void>(resolve => {
+        if (signal.aborted) resolve();
+        else signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      aborted = signal.aborted;
+      return "worker_lock_lost";
+    } });
+    await mock.worker.start();
+    await waitFor(() => active);
+    mock.setLockHeld(false);
+    mock.tick?.();
+    await waitFor(() => mock.client.release.mock.calls.length > 0);
+    expect(aborted).toBe(true);
+    expect(mock.client.release).toHaveBeenCalledWith(true);
+    expect(mock.processLogic).toHaveBeenCalledOnce();
+    expect(mock.worker.isReady()).toBe(false);
+    await mock.worker.stop();
+  });
   it("sets and enforces the worker resource bounds", () => {
     expect(WORKER_LIMITS).toEqual({
       jobDeadlineMs: 300_000,

@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { assertDedicatedIntegrationDatabaseUrl } from "../../../src/lib/db/integration-test-database";
 import { acquireIndexingWorkerLock, type HeldIndexingWorkerLock } from "../../../src/lib/indexing/worker-lock";
 import { claimNextQueuedLogicRun, completeLogicRun, createLogicRun, failLogicRun, getLogicManifest, getLogicSource,
-  getPublishedLogicRun, logicAttempt, persistLogicBatch, recoverInterruptedLogicRun, retryFailedLogicRun, startLogicRun,
+  getPublishedLogicRun, logicAttempt, persistLogicBatch, reconcileSuccessfulLogicSnapshots, recoverInterruptedLogicRun, retryFailedLogicRun, startLogicRun,
   type LogicRun } from "../../../src/lib/logic/persistence";
 import { fileIdentity, jsonBytes, type LogicFileInput } from "../../../src/lib/logic/persistence-validation";
 import { extractTypeScriptLogic } from "../../../src/lib/logic/typescript-extractor";
@@ -12,6 +12,7 @@ import { extractJavaLogic, normalizeJavaCfgResult } from "../../../src/lib/logic
 import { extractSpringEvidence, normalizeSpringEvidence } from "../../../src/lib/logic/java-spring";
 import { parseJavaRaw } from "../../../src/lib/logic/java-parser-client.cjs";
 import { LOGIC_LIMITS } from "../../../src/lib/logic/contracts";
+import { processClaimedLogicRun, type LogicWorkerDependencies } from "../../../src/lib/logic/worker";
 
 const connectionString = assertDedicatedIntegrationDatabaseUrl(process.env.REPOCOMPASS_TEST_DATABASE_URL);
 let pool: Pool | undefined;
@@ -265,5 +266,72 @@ describe("M13.2 session-bound logic persistence", () => {
     if (acquired.kind !== "acquired") throw new Error("Dedicated integration worker lock unavailable.");
     lock = acquired.lock;
     expect(value(await claimNextQueuedLogicRun(session()))).toMatchObject({ id: queued.id, status: "running", attemptCount: 1 });
+  });
+
+  it("admits only successful snapshots and claims the configured profile for real JS/TS/Java worker publication", async () => {
+    const unsuccessful = await snapshot([{ path: "bad.ts", source: "function bad(){}" }], "failed");
+    const scope = await snapshot([{ path: "a.js", source: "function a(){return 1;}" },
+      { path: "b.ts", source: "function b():number{return 2;}" }, { path: "C.java", source: "class C { int c(){return 3;} }" }]);
+    const otherProfile = await runFor(scope, "typescript");
+    expect(value(await reconcileSuccessfulLogicSnapshots("spring", session())).scheduled).toBe(1);
+    expect(value(await reconcileSuccessfulLogicSnapshots("spring", session())).scheduled).toBe(0);
+    const counts = await db().query("SELECT count(*)::int AS count FROM logic_runs WHERE snapshot_id=$1", [unsuccessful.snapshotId]);
+    expect(counts.rows[0].count).toBe(0);
+    const run = value(await claimNextQueuedLogicRun(session(), "spring"));
+    expect(run.id).not.toBe(otherProfile.id);
+    expect(run).toMatchObject({ snapshotId: scope.snapshotId, filesTotal: 3, attemptCount: 1 });
+    expect(run.springExtractorVersion).not.toBeNull();
+    expect(await processClaimedLogicRun(run, session(), new AbortController().signal)).toBe("completed");
+    expect(value(await getPublishedLogicRun({ ...scope, runId: run.id }, { pool: db() }))).toMatchObject({ status: "succeeded", functionsTotal: 3, filesProcessed: 3 });
+    const rows = (await db().query(`SELECT language,coverage,spring_coverage,function_count FROM logic_file_results
+      WHERE run_id=$1 ORDER BY ordinal`, [run.id])).rows;
+    expect(rows).toEqual([{ language: "java", coverage: "complete", spring_coverage: "complete", function_count: 1 },
+      { language: "javascript", coverage: "complete", spring_coverage: null, function_count: 1 },
+      { language: "typescript", coverage: "complete", spring_coverage: null, function_count: 1 }]);
+    expect((await db().query("SELECT status FROM logic_runs WHERE id=$1", [otherProfile.id])).rows[0].status).toBe("queued");
+  });
+
+  it("publishes explicit unsupported, missing and oversized file outcomes without fetching excess source", async () => {
+    const scope = await snapshot([{ path: "a.ts", source: "function a(){return 1;}" }, { path: "b.ts", source: "function broken( {" },
+      { path: "c.ts", source: null }, { path: "d.java", source: "a".repeat(LOGIC_LIMITS.sourceBytesPerFile + 1) }]);
+    const run = await start(await runFor(scope, "java"));
+    expect(await processClaimedLogicRun(run, session(), new AbortController().signal)).toBe("completed");
+    const published = value(await getPublishedLogicRun(scope, { pool: db() }));
+    expect(published).toMatchObject({ status: "partial", filesProcessed: 4, functionsTotal: 1 });
+    expect(published?.coverageReasons).toEqual(["resource_limit", "source_unavailable", "syntax_error"]);
+    expect((await db().query("SELECT reasons,source_bytes FROM logic_file_results WHERE run_id=$1 ORDER BY ordinal", [run.id])).rows).toEqual([
+      { reasons: [], source_bytes: Buffer.byteLength("function a(){return 1;}") },
+      { reasons: ["syntax_error"], source_bytes: Buffer.byteLength("function broken( {") },
+      { reasons: ["source_unavailable"], source_bytes: 0 }, { reasons: ["resource_limit"], source_bytes: 0 },
+    ]);
+  });
+
+  it("cancels an unpublished worker attempt, preserves prior publication and resumes after a new lock session", async () => {
+    const scope = await snapshot([{ path: "a.ts", source: "function a(){return 1;}" }, { path: "B.java", source: "class B { int b(){return 2;} }" }]);
+    const prior = await start(await runFor(scope));
+    expect(await processClaimedLogicRun(prior, session(), new AbortController().signal)).toBe("completed");
+    const next = await start(await runFor(scope, "java"));
+    const [oldFile] = value(await getLogicManifest(logicAttempt(next), session()));
+    const controller = new AbortController();
+    const deps: LogicWorkerDependencies = { manifest: getLogicManifest, source: getLogicSource, persist: persistLogicBatch, complete: completeLogicRun,
+      fail: failLogicRun, retry: retryFailedLogicRun, typescript: extractTypeScriptLogic, spring: extractSpringEvidence,
+      java: async (file, source, options) => { controller.abort(); return extractJavaLogic(file, source, options); } };
+    expect(await processClaimedLogicRun(next, session(), controller.signal, deps)).toBe("interrupted");
+    expect((await db().query("SELECT status FROM logic_runs WHERE id=$1", [next.id])).rows[0].status).toBe("running");
+    expect(value(await getPublishedLogicRun(scope, { pool: db() }))?.id).toBe(prior.id);
+    const stale = session();
+    await lock?.release(); lock = undefined;
+    expect(await processClaimedLogicRun(next, stale, new AbortController().signal)).toBe("worker_lock_lost");
+    const acquired = await acquireIndexingWorkerLock(db());
+    if (acquired.kind !== "acquired") throw new Error("Dedicated integration worker lock unavailable.");
+    lock = acquired.lock;
+    expect(value(await recoverInterruptedLogicRun(session()))).toMatchObject({ id: next.id, status: "queued", filesProcessed: 0, attemptCount: 1 });
+    const resumed = value(await claimNextQueuedLogicRun(session(), "java"));
+    expect(resumed).toMatchObject({ id: next.id, attemptCount: 2 });
+    expect(await persistLogicBatch(logicAttempt(next), [{ kind: "skipped", reason: "resource_limit", fileId: oldFile.fileId,
+      ordinal: oldFile.ordinal, contentSha256: oldFile.contentSha256 }], session())).toEqual({ kind: "invalid_transition" });
+    expect(await processClaimedLogicRun(resumed, session(), new AbortController().signal)).toBe("completed");
+    expect(value(await getPublishedLogicRun({ ...scope, runId: prior.id }, { pool: db() }))?.id).toBe(prior.id);
+    expect(value(await getPublishedLogicRun({ ...scope, runId: resumed.id }, { pool: db() }))).toMatchObject({ status: "succeeded", functionsTotal: 2 });
   });
 });

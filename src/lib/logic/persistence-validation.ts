@@ -121,13 +121,13 @@ export function supportedVersions(run: LogicVersions): boolean {
 }
 export function fileIdentity(run: LogicFileScope, file: ManifestFile, spring = false): LogicFileIdentity {
   const version = spring ? run.springExtractorVersion : file.language === "java" ? run.javaCfgExtractorVersion : run.typescriptExtractorVersion;
-  requireInput(version && isHash(file.contentSha256) && safeSourcePath(file));
+  requireInput(version && isHash(file.contentSha256) && isLogicSourcePath(file));
   return { repositoryId: run.repositoryId, snapshotId: run.snapshotId, logicRunId: run.id, fileId: file.fileId,
     relativePath: file.relativePath, contentSha256: file.contentSha256, language: file.language,
     schemaVersion: LOGIC_SCHEMA_VERSION, extractorVersion: version };
 }
 
-function safeSourcePath(file: ManifestFile): boolean {
+export function isLogicSourcePath(file: ManifestFile): boolean {
   return isSafeRelativePosixPath(file.relativePath) && file.relativePath.length <= LOGIC_LIMITS.pathLength &&
     (file.language === "java" ? /\.java$/i.test(file.relativePath) : file.language === "javascript" ? /\.jsx?$/i.test(file.relativePath) : /\.tsx?$/i.test(file.relativePath));
 }
@@ -247,7 +247,7 @@ function outcome(file: FileSource, run: LogicFileScope, reason: string): Validat
 
 function validateFile(input: LogicFileInput | StoredLogicFileInput, file: FileSource, run: LogicFileScope): ValidatedFile {
   requireInput(input.fileId === file.fileId && input.ordinal === file.ordinal && input.contentSha256 === file.contentSha256);
-  const pathSafe = safeSourcePath(file);
+  const pathSafe = isLogicSourcePath(file);
   if (file.source !== null) requireInput(file.source.isWellFormed() && !file.source.includes("\0") &&
     createHash("sha256").update(file.source).digest("hex") === file.contentSha256 && Buffer.byteLength(file.source) === file.storedBytes);
   if (input.kind === "skipped") {
