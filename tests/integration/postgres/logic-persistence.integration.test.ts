@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { assertDedicatedIntegrationDatabaseUrl } from "../../../src/lib/db/integration-test-database";
 import { acquireIndexingWorkerLock, type HeldIndexingWorkerLock } from "../../../src/lib/indexing/worker-lock";
 import { claimNextQueuedLogicRun, completeLogicRun, createLogicRun, failLogicRun, getLogicManifest, getLogicSource,
-  getPublishedLogicRun, logicAttempt, persistLogicBatch, reconcileSuccessfulLogicSnapshots, recoverInterruptedLogicRun, retryFailedLogicRun, startLogicRun,
+  getPublishedLogicRun, logicAttempt, persistLogicBatch, reconcileSuccessfulLogicSnapshots, recoverInterruptedLogicRun, retryFailedLogicRun, startLogicRun, readLogicStatus, readPublishedLogicFile,
   type LogicRun } from "../../../src/lib/logic/persistence";
 import { fileIdentity, jsonBytes, type LogicFileInput } from "../../../src/lib/logic/persistence-validation";
 import { extractTypeScriptLogic } from "../../../src/lib/logic/typescript-extractor";
@@ -83,6 +83,24 @@ async function inputs(run: LogicRun): Promise<LogicFileInput[]> {
 }
 
 describe("M13.2 session-bound logic persistence", () => {
+  it("reads only an explicitly published scoped file and revalidates retained source and Spring evidence", async () => {
+    const scope = await snapshot([{ path: "C.java", source: "class C { int f(){return 1;} }" }, { path: "a.ts", source: "//😀\nfunction a(){return 1;} function b(){return 2;}" }, { path: "z.ts", source: null }]);
+    const run = await start(await runFor(scope, "spring"));
+    const files = value(await getLogicManifest(logicAttempt(run), session()));
+    const selected = { ...scope, runId: run.id, fileId: files[1].fileId };
+    expect(await readPublishedLogicFile(selected, db())).toEqual({ kind: "not_found" });
+    expect(value(await readLogicStatus(scope, db())).runs[0]).toMatchObject({ published: false, status: "running" });
+    expect(await processClaimedLogicRun(run, session(), new AbortController().signal)).toBe("completed");
+    expect(value(await readLogicStatus(scope, db())).runs[0]).toMatchObject({ published: true, supported: true, status: "partial" });
+    expect(value(await readPublishedLogicFile(selected, db())).file.functions).toHaveLength(2);
+    expect(value(await readPublishedLogicFile({ ...selected, fileId: files[0].fileId }, db())).file.springEvidence).not.toBeNull();
+    expect(value(await readPublishedLogicFile({ ...selected, fileId: files[2].fileId }, db())).file.coverage).toBe("unsupported");
+    expect(await readPublishedLogicFile({ ...selected, snapshotId: randomUUID() }, db())).toEqual({ kind: "not_found" });
+    expect(await readPublishedLogicFile({ ...selected, repositoryId: randomUUID() }, db())).toEqual({ kind: "not_found" });
+    expect(await readPublishedLogicFile({ ...selected, runId: randomUUID() }, db())).toEqual({ kind: "not_found" });
+    await db().query("UPDATE repository_files SET content=$2 WHERE id=$1", [files[1].fileId, "tampered"]);
+    expect(await readPublishedLogicFile(selected, db())).toEqual({ kind: "database_failure" });
+  });
   it("creates an idempotent versioned run, publishes exact ordered CFGs and freezes terminal state", async () => {
     const scope = await snapshot([{ path: "src/z.ts", source: "function z(){return 2;}" }, { path: "src/a.ts", source: "\uFEFF//é😀\r\nfunction f(){return 1;}" }]);
     const queued = await runFor(scope);

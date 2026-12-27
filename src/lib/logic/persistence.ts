@@ -117,13 +117,13 @@ async function currentManifest(client: Client, run: LogicRun): Promise<ManifestF
   return selected.files;
 }
 
-async function loadSource(client: Client, run: LogicRun, file: ManifestFile, admit = true): Promise<FileSource> {
+async function loadSource(client: Client, run: LogicRun, file: ManifestFile, admit = true, lock = true): Promise<FileSource> {
   const row = (await client.query<{ contentSha256: string | null; storedBytes: number | null; source: string | null; relativePath: string }>(
     `SELECT path AS "relativePath", content_sha256 AS "contentSha256", octet_length(content) AS "storedBytes",
       CASE WHEN $4::boolean AND octet_length(content) <= $3 THEN content ELSE NULL END AS source
       FROM repository_files WHERE id=$1 AND indexing_job_id=$2 AND file_type='source'
       AND CASE $5::text WHEN 'javascript' THEN extension IN ('.js','.jsx') WHEN 'typescript' THEN extension IN ('.ts','.tsx')
-        WHEN 'java' THEN extension='.java' ELSE false END FOR SHARE`,
+        WHEN 'java' THEN extension='.java' ELSE false END ${lock ? "FOR SHARE" : ""}`,
     [file.fileId, run.snapshotId, LOGIC_LIMITS.sourceBytesPerFile, admit, file.language])).rows[0];
   if (!row || row.contentSha256 !== file.contentSha256 || row.storedBytes !== file.storedBytes || row.relativePath !== file.relativePath) refuse("identity_conflict");
   if (row.source !== null && (!row.source.isWellFormed() || row.source.includes("\0") || Buffer.byteLength(row.source) !== row.storedBytes ||
@@ -347,7 +347,7 @@ async function readStoredFunctions(client: Client, run: LogicRun, file: Manifest
 
 /** Revalidate retained row shapes, source, evidence and combined usage without
  * reconstructing individual Java-mode responses whose observations were not stored. */
-async function validateStored(client: Client, run: LogicRun, file: ManifestFile, stored: StoredFile): Promise<ValidatedFile> {
+async function validateStored(client: Client, run: LogicRun, file: ManifestFile, stored: StoredFile, lock = true): Promise<ValidatedFile> {
   if (stored.fileId !== file.fileId || stored.ordinal !== file.ordinal || stored.language !== file.language || stored.contentSha256 !== file.contentSha256) refuse("progress_conflict");
   const rows = await readStoredFunctions(client, run, file, stored.id);
   if (rows.length !== stored.functionCount || rows.some((row, index) => row.ordinal !== index)) refuse("progress_conflict");
@@ -368,7 +368,7 @@ async function validateStored(client: Client, run: LogicRun, file: ManifestFile,
       spring: spring !== null ? { coverage: stored.springCoverage, reasons: stored.springReasons, envelope: spring } :
         stored.springCoverage === "unsupported" && stored.springReasons.length === 1 && stored.springReasons[0] === "resource_limit" ? { kind: "skipped", reason: "resource_limit" } : null };
   }
-  const source = await loadSource(client, run, file, input.kind === "stored");
+  const source = await loadSource(client, run, file, input.kind === "stored", lock);
   const checked = checkedFile(() => validateStoredFileInput(input, source, run));
   if (checked.coverage !== stored.coverage || checked.springCoverage !== stored.springCoverage ||
       JSON.stringify(checked.springReasons) !== JSON.stringify(stored.springReasons) || checked.usage.sourceBytes !== stored.sourceBytes ||
@@ -487,4 +487,60 @@ export async function getPublishedLogicRun(scope: Omit<LogicRunScope, "runId"> &
       [scope.repositoryId, scope.snapshotId, scope.runId ?? null, v.schemaVersion, v.pipelineVersion, v.typescriptExtractorVersion, v.javaCfgExtractorVersion, v.springExtractorVersion])).rows[0];
     return ok(row && supportedVersions(row) ? row : null);
   } catch { return { kind: "database_failure" }; }
+}
+
+/** Consistent read-only snapshot for publication and source revalidation. */
+async function readTransaction<T>(pool: Pick<Pool, "connect">, read: (client: PoolClient) => Promise<T>): Promise<LogicPersistenceResult<T>> {
+  let client: PoolClient | undefined;
+  let discard = false;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await client.query("SET LOCAL statement_timeout = '2500ms'");
+    const value = await read(client);
+    await client.query("COMMIT");
+    return ok(value);
+  } catch (error) {
+    if (client) {
+      try { await client.query("ROLLBACK"); } catch { discard = true; }
+    }
+    return { kind: error instanceof Rejected && error.kind === "not_found" ? "not_found" : "database_failure" };
+  } finally { client?.release(discard); }
+}
+
+export async function readLogicStatus(scope: { repositoryId: string; snapshotId: string }, pool?: Pick<Pool, "connect">) {
+  if (!isUuid(scope.repositoryId) || !isUuid(scope.snapshotId)) return { kind: "invalid_input" } as const;
+  try {
+    return await readTransaction(pool ?? getPool(), async client => {
+      const snapshot = (await client.query<{ commitSha: string }>(`SELECT commit_sha AS "commitSha" FROM indexing_jobs
+        WHERE repository_id=$1 AND id=$2 AND status='succeeded'`, [scope.repositoryId, scope.snapshotId])).rows[0];
+      if (!snapshot) refuse("not_found");
+      const rows = (await client.query<LogicRun & { published: boolean }>(`SELECT ${RUN_PROJECTION},
+        EXISTS (SELECT 1 FROM logic_published_runs p WHERE p.id=logic_runs.id AND p.repository_id=$1 AND p.snapshot_id=$2) AS published
+        FROM logic_runs WHERE repository_id=$1 AND snapshot_id=$2 ORDER BY created_at DESC,id DESC LIMIT 21`,
+        [scope.repositoryId, scope.snapshotId])).rows;
+      return { ...scope, commitSha: snapshot.commitSha, runsTruncated: rows.length > 20,
+        runs: rows.slice(0, 20).map(row => ({ ...row, published: row.published && supportedVersions(row), supported: supportedVersions(row) })) };
+    });
+  } catch { return { kind: "database_failure" } as const; }
+}
+
+export async function readPublishedLogicFile(scope: LogicRunScope & { fileId: string }, pool?: Pick<Pool, "connect">) {
+  if (!validScope(scope) || !isUuid(scope.fileId)) return { kind: "invalid_input" } as const;
+  try {
+    return await readTransaction(pool ?? getPool(), async client => {
+      const selected = await getPublishedLogicRun(scope, { pool: client });
+      if (selected.kind !== "ok") refuse("database_failure");
+      const run = selected.value;
+      if (!run) refuse("not_found");
+      const file = (await currentManifest(client, run)).find(item => item.fileId === scope.fileId);
+      if (!file) refuse("not_found");
+      const stored = (await client.query<StoredFile>(`SELECT id,file_id AS "fileId",ordinal,language,content_sha256 AS "contentSha256",coverage,reasons,
+        function_count AS "functionCount",source_bytes AS "sourceBytes",ast_nodes_visited AS "astNodesVisited",elapsed_ms AS "elapsedMs",diagnostics,
+        spring_coverage AS "springCoverage",spring_reasons AS "springReasons",spring_evidence AS "springEvidence"
+        FROM logic_file_results WHERE run_id=$1 AND snapshot_id=$2 AND file_id=$3`, [run.id, run.snapshotId, file.fileId])).rows[0];
+      if (!stored) refuse("not_found");
+      return { run, file: await validateStored(client, run, file, stored, false) };
+    });
+  } catch { return { kind: "database_failure" } as const; }
 }

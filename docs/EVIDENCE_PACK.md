@@ -82,7 +82,11 @@ Dated summary rows, separated by milestone when multiple checkpoints occur on th
 
 ## Stage 1 — Understand
 
+M13.4 owner accepted M13.3 at `d730ced89e21b7bdf1782282411e79c4f9070506` and authorized scoped published logic reads and delivery. Verified CI #50 and completed zero-finding review. Preserve V1 public read conventions, default disable, schema and protected refs.
+
 M13.3 owner fully accepted M13.2 and authorized the optional bounded logic worker, testing, delivery and independent review. Verified exact prior candidate `58e6f0f363f64d463779ed0aaf754091f4ac2e56`, CI #49 and zero-finding review on existing draft PR #15. Preserve V1 operation, default disabled mode, migrations, dependency pins and protected refs.
+
+M13.3 isolated acceptance verifies the intended optional worker scope on `d730ced89e21b7bdf1782282411e79c4f9070506`. Production activation and API/UI remain separate owner gates.
 
 M13.2.4–M13.2.5 owner accepted the local two-P2 remediation for combined scoped delivery and independent review, with December 29 challenge deadline approaching. Verified old candidate CI #48, existing draft PR #15 and protected refs. M13.3 remains a separate checkpoint.
 
@@ -143,7 +147,11 @@ M10.2 accepted idle suspension for a bounded demonstration after inspecting Rend
 
 ## Stage 2 — Plan
 
+M13.4 chose four GET routes, explicit snapshot/run/file scope, read-only repeatable-read transaction, publication view, existing exact retained-evidence validation, 25-function bounded keyset pages and 64 KiB response ceiling. See [M13.4 plan](M13_LOGIC_PERSISTENCE_PLAN.md#m134-scoped-read-apis).
+
 M13.3 selects exact opt-in profiles, deterministic bounded successful-snapshot admission, fair three-category rotation on the existing dedicated lock session, sequential parser budgets, conservative Spring deferral, atomic file outcomes, cancellation and recovery. Disabled operation retains the V1 two-category queue and omits all logic schema work. See [M13.3 design](M13_LOGIC_PERSISTENCE_PLAN.md#m133-bounded-logic-worker-integration).
+
+Delivered worker adheres to cooperative deadline and resource accounting. Hard native memory isolation, preemptive synchronous TypeScript interruption and SQL/network latency guarantees remain outside the accepted scope.
 
 M13.2.4–M13.2.5 selected one approved remediation commit and exact-candidate acceptance gates for 1,082 unit, 48 disposable PostgreSQL integration tests, locked Linux quality/build/Java smoke and fresh independent Codex review. Retained the existing CI workflow, migration and dependency scope.
 
@@ -237,7 +245,11 @@ M10.2 selected a single public gateway within the Render service, with private l
 
 ## Stage 3 — Build
 
+M13.4 implemented scoped status, function list, individual CFG and bounded Spring reads, strict cursor and request validation, read-only pool transactions and disabled pre-query guard. Nine API unit tests and one disposable PostgreSQL test added.
+
 M13.3 implemented [logic worker](../src/lib/logic/worker.ts), optional activation, shared indexing worker integration, profile-scoped admission and claim, narrowed TS/Java parser allowances, exact atomic persistence, explicit resource skips and bounded retry. Added 17 unit cases and three PostgreSQL integration cases. No schema, dependency or existing CI modification.
+
+M13.3 delivered the native filesystem Java worker entry and strengthened production trace smoke with the worker integration in commit `d730ced89e21b7bdf1782282411e79c4f9070506`.
 
 M13.2.4–M13.2.5 delivered the previously reviewed source, five new unit and two new PostgreSQL regression cases, with the approved documentation. The staged scope contains eleven files. No further code correction was required after independent review.
 
@@ -388,7 +400,11 @@ M10.2 implemented the dependency-free [gateway](../scripts/render-gateway.mjs) a
 
 ## Stage 4 — Test
 
+M13.4 full unit 1,108/1,108 across 80 files, lint and typecheck passed. Corrected missing files in the reused disposable Next.js installation and rebuilt from clean cache; all four routes and relocated Java syntax/CFG/Spring smoke passed. Expected disposable integration total 52; actual execution awaits CI.
+
 M13.3 focused logic/indexing worker 293/293 across nine files, final full 1,099/1,099 across 79 files, lint/typecheck passed. Tests cover fairness/disable, recovery, dynamic AST/source limits, real synthetic JS/TS/Java evidence, Spring priority, cancellation, stale lock, fallback and bounded retries. Corrected initial Turbopack-generated Java worker missing-runtime stub, then isolated production build and strengthened traced worker-route Java smoke passed without the warning. Three new disposable PostgreSQL cases compile. Execution remains gated to authorized CI delivery.
+
+Exact-candidate [CI #50](https://github.com/devishree2305/RepoCompass/actions/runs/52136653601) passed. [Quality](https://github.com/devishree2305/RepoCompass/actions/runs/52136653601/job/161215729483) passed 1,099/1,099 unit tests across 79 files (11.81 s), locked installation, lint, typecheck, production build and strengthened relocated Java syntax/CFG/Spring smoke, including exact UTF-16 ranges, missing/corrupt grammar and runtime rejection and recovery. [PostgreSQL](https://github.com/devishree2305/RepoCompass/actions/runs/52136653601/job/161215729290) applied migrations 0001–0004 in order and passed 51/51 integration tests across seven files (8.68 s), including 10/10 persistence tests. Both Ubuntu 24.04 jobs used Node 22.12.0/npm 10.9.0, fresh 418-package locked installs and zero reported vulnerabilities. Disposable PostgreSQL 17.12 stopped after the job.
 
 M13.2.4–M13.2.5 [CI #49](https://github.com/devishree2305/RepoCompass/actions/runs/52132656430) passed on `58e6f0f363f64d463779ed0aaf754091f4ac2e56`. Actual Linux logs show 1,082/1,082 unit tests, lint/typecheck/build and Java production smoke, 48/48 disposable PostgreSQL 17.12 integration tests including seven logic persistence cases, ordered migrations 0001–0004 and stopped service. Both locked installs audited 419 packages with zero vulnerabilities. See [exact receipt](M13_LOGIC_PERSISTENCE_PLAN.md#exact-candidate-acceptance-receipt).
 
@@ -814,7 +830,11 @@ The owner authorized documentation, commit and normal feature-branch push. Broad
 
 ## Stage 5 — Review
 
+M13.4 applied `repocompass-review`, checking scope, publication, source/hash/range validation, cursor bounds, disabled access, read-only transaction and cleanup. Shared the activation predicate without importing worker orchestration. No confirmed local blocking defect remains. Independent exact-head review is a delivery gate.
+
 M13.3 applied RepoCompass review skill to lifecycle, shared-session ownership, exact profile isolation, cancellation and runtime admission. Reviewed prior combined accounting and storage ceilings, conservative unknown-visit charges and Spring reservation, bounded recovery/failure behavior, and V1 no-logic path. Corrected local budget type/test lint checks and confirmed production packaging defect by inspecting the generated Java thread's missing-runtime stub. Runtime native-entry construction and stronger asset smoke corrected it. Final build contained two native client chunks, zero generated Java threads and zero missing-runtime stubs. No remaining confirmed local blocker. Actual model/effort verified from local metadata. Independent review follows delivered candidate CI.
+
+Fresh [independent Codex review](https://github.com/devishree2305/RepoCompass/pull/15#issuecomment-8124891880) completed at `2026-12-27T16:22:15.788650Z`. [Review summary](https://github.com/devishree2305/RepoCompass/pull/15#issuecomment-8087068934) verifies exact `d730ced89e21b7bdf1782282411e79c4f9070506`, zero findings and zero unresolved findings. Inline review thread list is empty. Remote model and reasoning-effort are unreported by the receipt.
 
 M13.2.4–M13.2.5 applied RepoCompass review skill, verified approved staged scope and requested fresh independent Codex review after push. [Review receipt](https://github.com/devishree2305/RepoCompass/pull/15#issuecomment-8124246742) and [review summary](https://github.com/devishree2305/RepoCompass/pull/15#issuecomment-8087068934) verify exact candidate completion, zero findings, zero unresolved findings and zero inline threads. Both historical P2 corrections verified by unit and isolated PostgreSQL regressions. Ready with caveats for owner acceptance of M13.2.
 
@@ -998,7 +1018,11 @@ The independent reviewer reused the repository-local `repocompass-review` skill.
 
 ## Stage 6 — Document
 
+M13.4 architecture, plan, model usage and milestone evidence updated with scoped contract, runtime metadata, tests and limitations. Reconciled M13.3 acceptance receipts and retained V1 history.
+
 M13.3 reconciled M13.2 owner acceptance, documented opt-in configuration and worker behavior in architecture and [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md#m133-bounded-logic-worker-integration), recorded tests, recovery/resource decisions, actual local model/effort, limits and all eight challenge stages. Historical V1 evidence and prior receipts retained.
+
+M13.3 exact-head [acceptance receipt](M13_LOGIC_PERSISTENCE_PLAN.md#m133-delivery-and-acceptance-receipt) and Model Usage updated with actual CI and independent review evidence. Retained final receipts locally to preserve the exact reviewed commit.
 
 M13.2.4–M13.2.5 recorded exact CI and independent-review receipts, model/effort provenance, historical findings and remediation, and milestone status in the [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md#exact-candidate-acceptance-receipt), Evidence Pack, Model Usage, implementation plan and draft PR #15. Eight challenge stages and historical V1 records preserved.
 
@@ -1123,7 +1147,11 @@ Consolidated the frontend architecture, offline validation, generated design evi
 
 ## Stage 7 — Ship
 
+M13.4 owner authorized existing draft PR #15 delivery only after local gates, with fresh Linux CI and independent review. No production activation or deployment.
+
 M13.3 owner authorized scoped feature-branch delivery after local gates. Existing draft PR #15 targets release/v2. Proposed commit `feat: integrate bounded logic worker`. Fresh exact-head CI and independent review are required before acceptance. Production activation, roles, migration and deployment remain separate owner gates.
+
+Delivered `d730ced89e21b7bdf1782282411e79c4f9070506` (`feat: integrate bounded logic worker`) normally to the feature branch. Local, tracking and actual remote heads matched, protected refs and `next-env.d.ts` preserved. [Draft PR #15](https://github.com/devishree2305/RepoCompass/pull/15) records passing CI #50 and independent review. Isolated M13.3 gates passed, awaiting owner acceptance. Production migration, grants, activation and deployment remain separate.
 
 M13.2.4–M13.2.5 committed eleven approved files as `58e6f0f363f64d463779ed0aaf754091f4ac2e56`, pushed normally, and verified local/tracking/actual remote heads. [Draft PR #15](https://github.com/devishree2305/RepoCompass/pull/15) updated with exact acceptance receipt. `next-env.d.ts` excluded and hash preserved. PR remains draft and unmerged. Final receipt documentation remains local until subsequent authorized delivery.
 
@@ -1221,7 +1249,11 @@ Backend commit `b5c2cc36e38bacd5c85468ee52f7982a4ce115b7` and feature commit `17
 
 ## Stage 8 — Automate
 
+M13.4 uses existing unit and disposable PostgreSQL workflow discovery, locked installs and Java production smoke. No workflow, migration or dependency changes.
+
 M13.3 extends existing automatically discovered Vitest and disposable PostgreSQL cases. Existing Quality and integration jobs, pinned actions and ordered migrations retained. Explicit configured profile activates runtime reconciliation; default operation requires no logic schema access. Fresh CI integration target is 51 tests including three new worker cases.
+
+Existing workflow automatically ran and passed both jobs on CI #50, including 51/51 disposable PostgreSQL cases and strengthened production Java asset smoke. No workflow change or production database action; logic queue remains opt-in.
 
 M13.2.4–M13.2.5 existing CI #49 ran both required jobs with the new remediation cases automatically discovered. Both passed on the same candidate, followed by completed fresh independent Codex review. Existing workflow, ordered migration loop and disposable PostgreSQL service preserved. No production DB or deployment execution.
 

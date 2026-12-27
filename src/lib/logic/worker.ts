@@ -9,13 +9,10 @@ import {
 } from "./persistence";
 import {
   fileIdentity, integer, isLogicSourcePath, jsonBytes, LOGIC_PERSISTENCE_LIMITS, supportedVersions,
-  type LogicFileInput, type LogicProfile, type ManifestFile,
+  type LogicFileInput, type ManifestFile,
 } from "./persistence-validation";
 
-/** Only explicit, known profiles enable database access for the optional queue. */
-export function configuredLogicProfile(value: string | undefined): LogicProfile | undefined {
-  return value === "typescript" || value === "java" || value === "spring" ? value : undefined;
-}
+export { configuredLogicProfile } from "./persistence-validation";
 
 export interface LogicWorkerDependencies {
   manifest: typeof getLogicManifest;

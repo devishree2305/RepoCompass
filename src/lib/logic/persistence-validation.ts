@@ -12,6 +12,10 @@ import { validateLogicFileIdentity, validateLogicFileUsage, validateLogicResult,
 
 export const LOGIC_PIPELINE_VERSION = "repo-logic-m13.2-1";
 export type LogicProfile = "typescript" | "java" | "spring";
+/** Only explicit, known profiles enable the optional logic feature. */
+export function configuredLogicProfile(value: string | undefined): LogicProfile | undefined {
+  return value === "typescript" || value === "java" || value === "spring" ? value : undefined;
+}
 export type Coverage = "complete" | "partial" | "unsupported";
 export const LOGIC_PERSISTENCE_LIMITS = Object.freeze({ batchFiles: 8, attempts: 3, reasons: 32, diagnostics: 50 });
 export interface LogicVersions {
