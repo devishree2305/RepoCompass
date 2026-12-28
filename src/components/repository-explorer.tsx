@@ -27,6 +27,7 @@ import { useAnalysisContext } from "./use-analysis-context";
 import { ExplainWorkspace } from "./explain-workspace";
 import { RepositorySearch } from "./repository-search";
 import { useRepositorySearch } from "./use-repository-search";
+import { LogicExplorer } from "./logic-explorer";
 
 const INITIAL_EXPLORER_STATE = initialExplorerState();
 
@@ -43,7 +44,7 @@ function RepositoryExplorerSession({ repositoryId, initialSnapshotId }: { reposi
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [snapshotChoice, setSnapshotChoice] = useState(initialSnapshotId ?? "latest");
-  const [workspaceMode, setWorkspaceMode] = useState<"code" | "dependencies" | "search" | "explain">("code");
+  const [workspaceMode, setWorkspaceMode] = useState<"code" | "dependencies" | "search" | "explain" | "logic">("code");
   const [fileNavigationCollapsed, setFileNavigationCollapsed] = useState(false);
   const [graphSelectedFileId, setGraphSelectedFileId] = useState<string | null>(null);
   const [highlightRange, setHighlightRange] = useState<{ start: number; end: number } | null>(null);
@@ -167,6 +168,7 @@ function RepositoryExplorerSession({ repositoryId, initialSnapshotId }: { reposi
 
       {explorer.phase === "ready" && <nav className="explorer-mode-switch" aria-label="Repository exploration modes">
         <button type="button" aria-current={workspaceMode === "code" ? "page" : undefined} onClick={() => setWorkspaceMode("code")}>Code explorer</button>
+        <button type="button" aria-current={workspaceMode === "logic" ? "page" : undefined} onClick={() => setWorkspaceMode("logic")}>Logic explorer</button>
         <button type="button" aria-current={workspaceMode === "dependencies" ? "page" : undefined} onClick={() => { if (!graphSelectedFileId && explorer.selectedFile) setGraphSelectedFileId(explorer.selectedFile.fileId); setWorkspaceMode("dependencies"); }}>Dependency explorer</button>
         <button type="button" aria-current={workspaceMode === "search" ? "page" : undefined} onClick={() => setWorkspaceMode("search")}>Search</button>
         <button type="button" aria-current={workspaceMode === "explain" ? "page" : undefined} onClick={() => setWorkspaceMode("explain")}>Explain</button>
@@ -177,7 +179,10 @@ function RepositoryExplorerSession({ repositoryId, initialSnapshotId }: { reposi
       {explorer.phase === "no_snapshot" && <div className="state-panel empty-state" role="status"><h2>No successful snapshot yet</h2><p>Repository files become available after an indexing attempt succeeds.</p></div>}
 
       {explorer.phase === "ready" && <>
-      {workspaceMode === "code" ? <>
+      {workspaceMode === "logic" ? <div className="logic-explorer-layout">
+        <FileTreePanel state={explorer} historyError={historyError} historyCursor={historyCursor} historyLoading={historyLoading} onLoadHistory={() => void loadHistory(historyCursor)} onSelect={(file) => { setHighlightRange(null); controller.current?.selectFile(file); }} onToggle={(path) => controller.current?.toggleDirectory(path)} onLoadMore={(path) => controller.current?.loadMore(path)} onRetry={(path) => controller.current?.retryDirectory(path)} />
+        {explorer.selectedFile && snapshotId ? <LogicExplorer key={`${snapshotId}:${explorer.selectedFile.fileId}`} repositoryId={repositoryId} snapshotId={snapshotId} file={explorer.selectedFile} phase={explorer.content.phase} content={explorer.content.value?.file.fileId === explorer.selectedFile.fileId && explorer.content.value.snapshot.id === snapshotId ? explorer.content.value.file.content : null} error={explorer.content.message} onRetry={() => explorer.selectedFile && controller.current?.selectFile(explorer.selectedFile)} /> : <div className="source-empty"><h2>Select a source file</h2><p>Discover published functions and their control flow.</p></div>}
+      </div> : workspaceMode === "code" ? <>
         <div className="explorer-workspace">
           <FileTreePanel state={explorer} historyError={historyError} historyCursor={historyCursor} historyLoading={historyLoading} onLoadHistory={() => void loadHistory(historyCursor)} onSelect={(file) => { setHighlightRange(null); setGraphSelectedFileId(file.fileId); controller.current?.selectFile(file); }} onToggle={(path) => controller.current?.toggleDirectory(path)} onLoadMore={(path) => controller.current?.loadMore(path)} onRetry={(path) => controller.current?.retryDirectory(path)} />
           <section className="source-panel" aria-label="Selected source file">

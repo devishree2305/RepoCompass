@@ -278,6 +278,43 @@ button { color: inherit; }
 .tree-load-more:hover { text-decoration: underline; }
 .nested-load-more { margin-left: 25px; }
 .source-panel { min-width: 0; min-height: 66vh; background: #0f151d; }
+.logic-explorer-layout { display: grid; grid-template-columns: minmax(170px, 220px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.logic-explorer-layout .file-tree-panel { max-height: 78vh; overflow: auto; }
+.logic-workspace { min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: #141c26; padding: 14px; }
+.logic-toolbar { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.logic-toolbar h2 { margin: 0; font-size: 19px; }
+.logic-toolbar p, .logic-message, .logic-coverage { font-size: 12px; color: #acc0d6; overflow-wrap: anywhere; }
+.logic-run-picker { display: flex; align-items: center; gap: 9px; font-size: 12px; margin: 10px 0; }
+.logic-run-picker select { color: #e5edf7; background: #1c2937; border: 1px solid #42566c; padding: 7px; border-radius: 6px; }
+.logic-detail-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.logic-results { min-width: 0; }
+.logic-results h3 { font-size: 14px; margin: 14px 0 8px; }
+.logic-function-list { display: grid; gap: 5px; max-height: 225px; overflow: auto; }
+.logic-function-list button, .logic-evidence { text-align: left; background: #192633; color: #dce8f5; border: 1px solid #34495e; border-radius: 6px; padding: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.logic-function-list button[aria-pressed=true] { border-color: #69cfb0; background: #1c3a37; }
+.logic-function-list strong, .logic-function-list small { display: block; }
+.logic-function-list small { color: #a9bdca; margin-top: 3px; }
+.logic-pages, .logic-graph-controls { display: flex; gap: 8px; margin: 8px 0; }
+.logic-pages button, .logic-graph-controls button { background: #223348; color: #e1edf7; border: 1px solid #425b72; padding: 5px 10px; border-radius: 5px; cursor: pointer; }
+.logic-pages button:disabled { opacity: .4; cursor: default; }
+.logic-graph-scroll { overflow: auto; height: min(64vh, 580px); border: 1px solid #33485e; border-radius: 8px; background: radial-gradient(#31455b 1px, transparent 1px) 0 0 / 18px 18px, #101923; }
+.logic-graph-plane { position: relative; transform-origin: top left; }
+.logic-graph-plane svg { position: absolute; top: 0; left: 0; }
+.logic-edge-label { fill: #e1edf7; stroke: #101923; stroke-width: 4px; paint-order: stroke; font-size: 12px; }
+.logic-node { position: absolute; width: 216px; height: 72px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 8px 12px; border: 2px solid #658fb9; border-radius: 9px; background: #223549; color: #ebf2fb; cursor: pointer; text-align: center; overflow: hidden; }
+.logic-node small { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #c6d5e4; }
+.logic-node span { font: 12px var(--mono); overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.logic-node-entry, .logic-node-normal_exit, .logic-node-exceptional_exit { border-radius: 36px; border-color: #6ad6a4; background: #234b3c; }
+.logic-node-exceptional_exit, .logic-node-throw, .logic-node-unsupported_boundary { border-color: #f08d98; background: #492c39; }
+.logic-node-condition, .logic-node-loop_header { border-color: #e5b45f; background: #47391f; }
+.logic-node[aria-pressed=true], .logic-node:focus-visible { outline: 3px solid #f5fff9; outline-offset: 3px; }
+.logic-unreachable { border-style: dashed; }
+.logic-link { background: transparent; border: 0; color: #8ecbf1; text-decoration: underline; cursor: pointer; margin: 4px; }
+.logic-source-heading { padding: 10px; color: #c3d8ec; font-size: 12px; border-bottom: 1px solid #31455b; }
+.logic-spring { max-height: 320px; overflow: auto; margin-top: 16px; }
+.logic-evidence { display: block; width: 100%; margin: 5px 0; }
+@media (max-width: 1050px) { .logic-detail-grid { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 700px) { .logic-explorer-layout { grid-template-columns: minmax(0,1fr); } .logic-explorer-layout .file-tree-panel { max-height: 30vh; } }
 .source-empty { display: grid; min-height: 66vh; align-content: center; justify-items: center; padding: 30px; color: var(--muted); text-align: center; }
 .source-empty-icon { display: grid; width: 42px; height: 42px; place-items: center; margin-bottom: 13px; border: 1px solid var(--border); border-radius: 10px; color: #8ba9cd; font-size: 18px; }
 .source-empty h2 { margin: 0 0 7px; color: #dbe5f0; font-size: 16px; }
