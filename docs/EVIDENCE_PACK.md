@@ -82,6 +82,8 @@ Dated summary rows, separated by milestone when multiple checkpoints occur on th
 
 ## Stage 1 — Understand
 
+M13.5 owner accepted M13.4 at `a65be787c0403a19c6f89ae2d7d5053df382d1f2` and authorized final integration, isolated populated upgrade, delivery and review. Verified CI #51, zero-finding review and existing draft PR #15. Keep all production database operations, grants, deployment and M14/M15 outside scope.
+
 M13.4 owner accepted M13.3 at `d730ced89e21b7bdf1782282411e79c4f9070506` and authorized scoped published logic reads and delivery. Verified CI #50 and completed zero-finding review. Preserve V1 public read conventions, default disable, schema and protected refs.
 
 M13.3 owner fully accepted M13.2 and authorized the optional bounded logic worker, testing, delivery and independent review. Verified exact prior candidate `58e6f0f363f64d463779ed0aaf754091f4ac2e56`, CI #49 and zero-finding review on existing draft PR #15. Preserve V1 operation, default disabled mode, migrations, dependency pins and protected refs.
@@ -146,6 +148,8 @@ M10.1 inspected the merged application, package scripts, environment template, w
 M10.2 accepted idle suspension for a bounded demonstration after inspecting Render free limits, native Node support and database connection modes. Internal PostgreSQL TLS cannot verify host identity. The selected plan uses the external direct TLS endpoint with restricted IP access or Supabase session-mode fallback. Actual resource fit and hosted recovery remain unverified.
 
 ## Stage 2 — Plan
+
+M13.5 reuses the 1,108 unit and 52 PostgreSQL integration tests. Essential missing gate is populated pre/post migration plus real worker-to-route acceptance under least privilege, on a separate CI database and a newly initialized local PostgreSQL 19.0 cluster. Verify exact original table/schema/sequence fingerprints, expected new FK triggers, V1 and V2 reads and actual restricted runtime grants. [M13.5 design](M13_LOGIC_PERSISTENCE_PLAN.md#m135-final-backend-integration-and-populated-upgrade).
 
 M13.4 chose four GET routes, explicit snapshot/run/file scope, read-only repeatable-read transaction, publication view, existing exact retained-evidence validation, 25-function bounded keyset pages and 64 KiB response ceiling. See [M13.4 plan](M13_LOGIC_PERSISTENCE_PLAN.md#m134-scoped-read-apis).
 
@@ -244,6 +248,8 @@ M10.1 researched persistent hosting and PostgreSQL combinations using official p
 M10.2 selected a single public gateway within the Render service, with private loopback Next, independent owner login, short Secure/HttpOnly/SameSite session, exact route and origin checks, global ingress bounds and bearer injection. No redesign of indexing or durable admission was required. [Blueprint and setup](M10_RENDER_SETUP.md).
 
 ## Stage 3 — Build
+
+M13.5 added a dedicated [upgrade suite](../tests/upgrade/logic-upgrade.test.ts) and [Vitest configuration](../vitest.upgrade.config.mts). Existing CI jobs retained with two additional isolated provisioning/rehearsal steps. No application, schema, dependency or resource-ceiling change.
 
 M13.4 implemented scoped status, function list, individual CFG and bounded Spring reads, strict cursor and request validation, read-only pool transactions and disabled pre-query guard. Nine API unit tests and one disposable PostgreSQL test added.
 
@@ -400,7 +406,11 @@ M10.2 implemented the dependency-free [gateway](../scripts/render-gateway.mjs) a
 
 ## Stage 4 — Test
 
+M13.5 verified the installed PostgreSQL 19.0 binary and created a fresh temporary loopback cluster, SCRAM, restricted owner/runtime, verified actual data directory, no connections to existing databases. Initial npm CLI config invocation failed before tests; corrected local Vitest entry and repeated on fresh clusters. Final populated test passed 1/1 (2.46 s, total 4.38 s) with exact matching SHA-256 fingerprints for all 18 V1 rows across eight tables, original schema, sequence state (2/true), expected additional FK triggers, restricted privilege matrix/three denied updates, real V1 disabled worker and V2 enabled worker, four read routes, exact Unicode, partial coverage and isolation. Stopped and removed the cluster. Full 1,108/1,108 unit tests, lint and typecheck passed. CI #52 or the next exact-head run must establish PostgreSQL 17.12 rehearsal plus existing 52 integration tests and Quality.
+
 M13.4 full unit 1,108/1,108 across 80 files, lint and typecheck passed. Corrected missing files in the reused disposable Next.js installation and rebuilt from clean cache; all four routes and relocated Java syntax/CFG/Spring smoke passed. Expected disposable integration total 52; actual execution awaits CI.
+
+Exact candidate `a65be787c0403a19c6f89ae2d7d5053df382d1f2` passed [CI #51](https://github.com/devishree2305/RepoCompass/actions/runs/52138950933). [Quality](https://github.com/devishree2305/RepoCompass/actions/runs/52138950933/job/161223090879) passed 1,108/1,108, locked installation, lint, typecheck, build and relocated Java syntax/CFG/Spring smoke. [PostgreSQL](https://github.com/devishree2305/RepoCompass/actions/runs/52138950933/job/161223091290) applied migrations 0001–0004 and passed 52/52, including 11/11 logic persistence tests. Both jobs used Ubuntu 24.04, Node 22.12.0/npm 10.9.0 and fresh locked 418-package installs with zero reported vulnerabilities. PostgreSQL 17.12 ran exclusively in disposable CI.
 
 M13.3 focused logic/indexing worker 293/293 across nine files, final full 1,099/1,099 across 79 files, lint/typecheck passed. Tests cover fairness/disable, recovery, dynamic AST/source limits, real synthetic JS/TS/Java evidence, Spring priority, cancellation, stale lock, fallback and bounded retries. Corrected initial Turbopack-generated Java worker missing-runtime stub, then isolated production build and strengthened traced worker-route Java smoke passed without the warning. Three new disposable PostgreSQL cases compile. Execution remains gated to authorized CI delivery.
 
@@ -830,7 +840,11 @@ The owner authorized documentation, commit and normal feature-branch push. Broad
 
 ## Stage 5 — Review
 
+M13.5 applied `repocompass-review` to isolated DB identity, schema/row fingerprint boundaries, expected FK trigger additions, restricted runtime grants, real worker/API behavior, safe cleanup, existing workflow/action pins and scope. Reused M13.1–M13.4 confirmed review and remediation receipts. No confirmed application or migration defect required correction. Independent exact-head review remains a delivery gate. Actual local metadata `gpt-6.2-sol` / `high`, workspace-matching turn context `2026-12-28T15:06:43.738Z`.
+
 M13.4 applied `repocompass-review`, checking scope, publication, source/hash/range validation, cursor bounds, disabled access, read-only transaction and cleanup. Shared the activation predicate without importing worker orchestration. No confirmed local blocking defect remains. Independent exact-head review is a delivery gate.
+
+Fresh [independent Codex review](https://github.com/devishree2305/RepoCompass/pull/15#issuecomment-8125257667) completed at `2026-12-27T16:40:23.407469Z`. [Summary](https://github.com/devishree2305/RepoCompass/pull/15#issuecomment-8087068934) verifies the exact candidate SHA, zero findings and zero unresolved findings. Inline thread list empty. Remote reviewer model/effort unavailable.
 
 M13.3 applied RepoCompass review skill to lifecycle, shared-session ownership, exact profile isolation, cancellation and runtime admission. Reviewed prior combined accounting and storage ceilings, conservative unknown-visit charges and Spring reservation, bounded recovery/failure behavior, and V1 no-logic path. Corrected local budget type/test lint checks and confirmed production packaging defect by inspecting the generated Java thread's missing-runtime stub. Runtime native-entry construction and stronger asset smoke corrected it. Final build contained two native client chunks, zero generated Java threads and zero missing-runtime stubs. No remaining confirmed local blocker. Actual model/effort verified from local metadata. Independent review follows delivered candidate CI.
 
@@ -1018,7 +1032,11 @@ The independent reviewer reused the repository-local `repocompass-review` skill.
 
 ## Stage 6 — Document
 
+M13.5 recorded PostgreSQL 19.0 populated-upgrade fingerprints, row counts, runtime matrix and test provenance in the M13 plan, updated milestone/model records, and documented [separately authorized backup, verification, upgrade and rollback](DEPLOYMENT.md#m13-populated-upgrade-backup-verification-and-rollback). Production backup/restore and migration/grants remain unexecuted.
+
 M13.4 architecture, plan, model usage and milestone evidence updated with scoped contract, runtime metadata, tests and limitations. Reconciled M13.3 acceptance receipts and retained V1 history.
+
+Recorded [M13.4 delivery and acceptance receipt](M13_LOGIC_PERSISTENCE_PLAN.md#m134-delivery-and-acceptance-receipt) and actual CI/review results in Model Usage and Implementation Plan. Final receipts retained locally to preserve the reviewed candidate.
 
 M13.3 reconciled M13.2 owner acceptance, documented opt-in configuration and worker behavior in architecture and [M13 plan](M13_LOGIC_PERSISTENCE_PLAN.md#m133-bounded-logic-worker-integration), recorded tests, recovery/resource decisions, actual local model/effort, limits and all eight challenge stages. Historical V1 evidence and prior receipts retained.
 
@@ -1147,7 +1165,11 @@ Consolidated the frontend architecture, offline validation, generated design evi
 
 ## Stage 7 — Ship
 
+M13.5 owner authorized scoped tests, disposable workflow and documentation delivery on draft PR #15. Proposed commit `test: rehearse populated logic schema upgrade`. Mark ready only after both required exact-head CI jobs, populated PostgreSQL 17/19 evidence and independent review. Owner controls merge.
+
 M13.4 owner authorized existing draft PR #15 delivery only after local gates, with fresh Linux CI and independent review. No production activation or deployment.
+
+Delivered `a65be787c0403a19c6f89ae2d7d5053df382d1f2` (`feat: expose scoped published logic read APIs`). Local, tracking and remote heads matched, protected refs preserved. [Draft PR #15](https://github.com/devishree2305/RepoCompass/pull/15) records passed isolated acceptance gates, awaits owner acceptance and remains unmerged.
 
 M13.3 owner authorized scoped feature-branch delivery after local gates. Existing draft PR #15 targets release/v2. Proposed commit `feat: integrate bounded logic worker`. Fresh exact-head CI and independent review are required before acceptance. Production activation, roles, migration and deployment remain separate owner gates.
 
@@ -1249,7 +1271,11 @@ Backend commit `b5c2cc36e38bacd5c85468ee52f7982a4ce115b7` and feature commit `17
 
 ## Stage 8 — Automate
 
+M13.5 extends the existing PostgreSQL CI job after the original ordered migrations and integration suite, provisioning a separate empty `repocompass_upgrade_test` with restricted owner/runtime roles and running the explicit upgrade suite. No workflow token expansion, action pin changes, test bypass or production operation.
+
 M13.4 uses existing unit and disposable PostgreSQL workflow discovery, locked installs and Java production smoke. No workflow, migration or dependency changes.
+
+Existing CI automatically executed both required jobs and all 52 PostgreSQL integration tests on #51. No production action. All eight lifecycle stages retained.
 
 M13.3 extends existing automatically discovered Vitest and disposable PostgreSQL cases. Existing Quality and integration jobs, pinned actions and ordered migrations retained. Explicit configured profile activates runtime reconciliation; default operation requires no logic schema access. Fresh CI integration target is 51 tests including three new worker cases.
 

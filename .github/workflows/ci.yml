@@ -116,3 +116,20 @@ jobs:
 
       - name: Run PostgreSQL integration tests
         run: npm run test:integration
+
+      - name: Provision separate populated-upgrade database
+        env:
+          PGPASSWORD: ci-only-repocompass-admin-password
+        run: |
+          psql --no-psqlrc --set=ON_ERROR_STOP=1 \
+            --host=127.0.0.1 --port=5432 --username=postgres --dbname=postgres \
+            --command="CREATE ROLE repocompass_upgrade_owner LOGIN PASSWORD 'ci-only-upgrade-owner-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS" \
+            --command="CREATE ROLE repocompass_upgrade_runtime LOGIN PASSWORD 'ci-only-upgrade-runtime-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS" \
+            --command="CREATE DATABASE repocompass_upgrade_test OWNER repocompass_upgrade_owner" \
+            --command="REVOKE ALL ON DATABASE repocompass_upgrade_test FROM PUBLIC; GRANT CONNECT ON DATABASE repocompass_upgrade_test TO repocompass_upgrade_runtime"
+
+      - name: Populated upgrade and restricted-runtime acceptance
+        env:
+          REPOCOMPASS_UPGRADE_OWNER_URL: postgresql://repocompass_upgrade_owner:ci-only-upgrade-owner-password@127.0.0.1:5432/repocompass_upgrade_test
+          REPOCOMPASS_UPGRADE_RUNTIME_URL: postgresql://repocompass_upgrade_runtime:ci-only-upgrade-runtime-password@127.0.0.1:5432/repocompass_upgrade_test
+        run: node node_modules/vitest/vitest.mjs run --config vitest.upgrade.config.mts
