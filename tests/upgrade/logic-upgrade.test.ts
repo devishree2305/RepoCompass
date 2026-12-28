@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { isIP } from "node:net";
 import { Pool } from "pg";
 import { expect, it, vi } from "vitest";
 import { getPool } from "../../src/lib/db/pool";
@@ -30,12 +31,17 @@ function dedicatedUrl(value: string | undefined, role: string): URL {
 }
 
 async function verifyRole(pool: Pool, role: string) {
+  // Docker's published loopback port forwards to the service container's own
+  // address. CI supplies the exact inspected service address; locally only
+  // a loopback server is accepted. Client URLs always remain loopback-only.
+  const serverAddress = process.env.GITHUB_ACTIONS === "true" ? process.env.REPOCOMPASS_UPGRADE_SERVER_ADDRESS : "127.0.0.1";
+  if (!serverAddress || isIP(serverAddress) !== 4) throw new Error("Missing or invalid disposable server identity.");
   const identity = (await pool.query(`SELECT current_database() AS database, current_user AS role,
     current_setting('server_version') AS version, host(inet_server_addr()) AS host,
     NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolinherit OR rolreplication OR rolbypassrls)
       AND NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE member=pg_roles.oid) AS restricted
     FROM pg_roles WHERE rolname=current_user`)).rows[0];
-  expect(identity).toMatchObject({ database, role, host: "127.0.0.1", restricted: true });
+  expect(identity).toMatchObject({ database, role, host: serverAddress, restricted: true });
   return identity.version as string;
 }
 

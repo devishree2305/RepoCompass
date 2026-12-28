@@ -132,4 +132,9 @@ jobs:
         env:
           REPOCOMPASS_UPGRADE_OWNER_URL: postgresql://repocompass_upgrade_owner:ci-only-upgrade-owner-password@127.0.0.1:5432/repocompass_upgrade_test
           REPOCOMPASS_UPGRADE_RUNTIME_URL: postgresql://repocompass_upgrade_runtime:ci-only-upgrade-runtime-password@127.0.0.1:5432/repocompass_upgrade_test
-        run: node node_modules/vitest/vitest.mjs run --config vitest.upgrade.config.mts
+          REPOCOMPASS_UPGRADE_SERVICE_ID: ${{ job.services.postgres.id }}
+        run: |
+          REPOCOMPASS_UPGRADE_SERVER_ADDRESS="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$REPOCOMPASS_UPGRADE_SERVICE_ID")"
+          test -n "$REPOCOMPASS_UPGRADE_SERVER_ADDRESS"
+          export REPOCOMPASS_UPGRADE_SERVER_ADDRESS
+          node node_modules/vitest/vitest.mjs run --config vitest.upgrade.config.mts
