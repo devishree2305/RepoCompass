@@ -9,8 +9,9 @@ let active = false;
 const failure = reason => ({ reason, declarations: [], diagnostics: [], astNodesVisited: 0 });
 
 /** One active Java parser in this process. Each request owns a fresh worker and WASM instance. */
-async function parseJavaRaw(source, { signal, timeoutMs = JAVA_LIMITS.timeoutMs, mode = "syntax" } = {}) {
+async function parseJavaRaw(source, { signal, timeoutMs = JAVA_LIMITS.timeoutMs, mode = "syntax", maxAstNodes = JAVA_LIMITS.astNodes } = {}) {
   if (mode !== "syntax" && mode !== "cfg" && mode !== "spring") return failure("parser_failure");
+  if (!Number.isSafeInteger(maxAstNodes) || maxAstNodes < 1 || maxAstNodes > JAVA_LIMITS.astNodes) return failure("resource_limit");
   if (typeof source !== "string" || source.length > JAVA_LIMITS.sourceBytes ||
       Buffer.byteLength(source, "utf8") > JAVA_LIMITS.sourceBytes) return failure("resource_limit");
   if (!source.isWellFormed() || source.includes("\0")) return failure("syntax_error");
@@ -39,12 +40,15 @@ async function parseJavaRaw(source, { signal, timeoutMs = JAVA_LIMITS.timeoutMs,
         finish(failure("parser_cancelled"));
       };
       try {
-        // Keep the deployed CommonJS entry anchored to the application launch root, as in V1.
-        worker = new Worker(join(process.cwd(), "src", "lib", "logic", "java-parser-worker.cjs"), {
-          workerData: { source, cancel: cancel.buffer, deadline, mode }, env: {}, execArgv: [],
+        // The physical traced CJS entry resolves its WASM assets beside the app.
+        // Construct the native worker at runtime so Turbopack does not replace the
+        // entry with a bundled thread whose __dirname has a different asset root.
+        const entry = join(process.cwd(), "src", "lib", "logic", "java-parser-worker.cjs");
+        worker = Reflect.construct(Worker, [entry, {
+          workerData: { source, cancel: cancel.buffer, deadline, mode, maxAstNodes }, env: {}, execArgv: [],
           resourceLimits: { maxOldGenerationSizeMb: 96, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
           stdout: true, stderr: true,
-        });
+        }]);
         worker.stdout.resume();
         worker.stderr.resume();
         worker.once("message", result => finish(performance.now() >= deadline ? failure("parser_timeout") : result));

@@ -308,7 +308,8 @@ function callableGraph(node, body, source, check) {
 }
 
 /** Iterative traversal over a single owned tree. Never retain parser nodes in results. */
-function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax") {
+function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax", maxAstNodes = JAVA_LIMITS.astNodes) {
+  if (!Number.isSafeInteger(maxAstNodes) || maxAstNodes < 1 || maxAstNodes > JAVA_LIMITS.astNodes) return reasonResult("resource_limit");
   const cfg = mode === "cfg";
   const spring = mode === "spring";
   let visited = 0;
@@ -325,7 +326,7 @@ function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax
   const check = (extraDepth = 0) => {
     const reason = cancellation();
     if (reason) throw new Stop(reason);
-    if (visited >= JAVA_LIMITS.astNodes || depth + extraDepth > JAVA_LIMITS.depth) throw new Stop("resource_limit");
+    if (visited >= maxAstNodes || depth + extraDepth > JAVA_LIMITS.depth) throw new Stop("resource_limit");
     visited++;
   };
   const field = (node, name) => { check(); return node.childForFieldName(name); };
@@ -424,8 +425,9 @@ function extractJavaTree(tree, source, cancellation = () => null, mode = "syntax
   }
 }
 
-async function parseJava(source, cancellation = () => null, mode = "syntax") {
+async function parseJava(source, cancellation = () => null, mode = "syntax", maxAstNodes = JAVA_LIMITS.astNodes) {
   if (mode !== "syntax" && mode !== "cfg" && mode !== "spring") return reasonResult("parser_failure");
+  if (!Number.isSafeInteger(maxAstNodes) || maxAstNodes < 1 || maxAstNodes > JAVA_LIMITS.astNodes) return reasonResult("resource_limit");
   if (typeof source !== "string" || source.length > JAVA_LIMITS.sourceBytes ||
       Buffer.byteLength(source, "utf8") > JAVA_LIMITS.sourceBytes) return reasonResult("resource_limit");
   if (!source.isWellFormed() || source.includes("\0")) return reasonResult("syntax_error");
@@ -456,7 +458,7 @@ async function parseJava(source, cancellation = () => null, mode = "syntax") {
     if (reason) return reasonResult(reason);
     tree = parser.parse(source, null, { progressCallback: () => cancellation() !== null });
     if (!tree) return reasonResult(cancellation() ?? "parser_failure");
-    const parsed = extractJavaTree(tree, source, cancellation, mode);
+    const parsed = extractJavaTree(tree, source, cancellation, mode, maxAstNodes);
     return cancellation() ? reasonResult(cancellation(), parsed.astNodesVisited) : parsed;
   } catch (error) {
     return reasonResult(error instanceof Stop ? error.reason : initialized ? "parser_failure" : "parser_unavailable");

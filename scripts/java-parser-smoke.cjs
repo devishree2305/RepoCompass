@@ -23,6 +23,15 @@ const matchedTrace = traces.find(name => {
 });
 assert(matchedTrace, "No built server trace contains every required Java parser artifact");
 
+// The production worker route imports the shared queue and Java client. Its
+// trace must include native assets. A bundled Java thread would instead use
+// a relocated __dirname and a different WASM asset root.
+const workerRouteTrace = path.join(root, ".next", "server", "app", "api", "health", "worker", "route.js.nft.json");
+const workerPaths = new Set(JSON.parse(readFileSync(workerRouteTrace, "utf8")).files.map(file => path.resolve(path.dirname(workerRouteTrace), file)));
+assert(required.every(file => workerPaths.has(path.resolve(root, file))), "The built worker route is missing Java parser assets");
+const serverFiles = readdirSync(path.join(root, ".next", "server"), { recursive: true });
+assert(!serverFiles.some(name => /\[worker thread\].*java-parser-worker/i.test(name)), "Java worker must launch its traced filesystem CJS entry");
+
 // Mirror the trusted paths relative to the application root used by `next start`.
 // The isolated copy contains only these traced Java files and the build marker;
 // Node cannot fall back to the project's development node_modules.

@@ -1,6 +1,6 @@
 import { LOGIC_LIMITS, type LogicFileIdentity, type LogicFileUsage, type LogicRange } from "./contracts";
 import { springEvidenceId } from "./identity";
-import { normalizeJavaSyntaxResult, type JavaSyntaxDeclaration, type JavaSyntaxDiagnostic, type JavaSyntaxReason } from "./java-parser";
+import { normalizeJavaSyntaxResult, normalizeStoredJavaSyntaxEvidence, type JavaSyntaxDeclaration, type JavaSyntaxDiagnostic, type JavaSyntaxReason } from "./java-parser";
 import { parseJavaRaw } from "./java-parser-client.cjs";
 import { JAVA_LIMITS } from "./java-parser-limits.cjs";
 import { LogicSourceIndex } from "./source-ranges";
@@ -68,14 +68,16 @@ export interface SpringEndpointEvidence {
   path: string;
   pathRanges: LogicRange[];
 }
-export interface SpringEvidenceResult {
-  file: LogicFileIdentity | null;
+export interface SpringEvidencePayload {
   coverage: "complete" | "partial" | "unsupported";
   reasons: SpringReason[];
   declarations: SpringDeclaration[];
   evidence: SpringEvidence[];
   endpoints: SpringEndpointEvidence[];
   diagnostics: JavaSyntaxDiagnostic[];
+}
+export interface SpringEvidenceResult extends SpringEvidencePayload {
+  file: LogicFileIdentity | null;
   usage: LogicFileUsage;
 }
 
@@ -241,35 +243,31 @@ function endpointEvidence(declarations: SpringDeclaration[], evidence: SpringEvi
   return endpoints;
 }
 
-/** Validate compact tree-derived drafts against the original source and immutable request scope. */
-export function normalizeSpringEvidence(raw: unknown, file: LogicFileIdentity, source: string, elapsedMs: number): SpringEvidenceResult {
-  validateIdentity(file, source);
-  file = { ...file };
-  const sourceBytes = Buffer.byteLength(source, "utf8");
-  const reject = (reason: SpringReason, visited = 0) => failure(file, reason, sourceBytes, visited, elapsedMs);
-  if (shape(raw, ["reason", "declarations", "diagnostics", "astNodesVisited"]) && raw.reason !== null) {
-    const syntax = normalizeJavaSyntaxResult(raw, file, source, elapsedMs);
-    return failure(file, syntax.reason ?? "parser_failure", sourceBytes, syntax.usage.astNodesVisited, elapsedMs, syntax.diagnostics);
-  }
-  if (!shape(raw, ["reason", "declarations", "diagnostics", "astNodesVisited", "coverageReasons", "evidence"]) || raw.reason !== null ||
-      !Array.isArray(raw.declarations) || !Array.isArray(raw.evidence) || raw.declarations.length + raw.evidence.length > JAVA_LIMITS.records ||
-      !integer(raw.astNodesVisited, LOGIC_LIMITS.astNodesPerFile) || !Array.isArray(raw.coverageReasons) ||
-      raw.coverageReasons.length > 1 || raw.coverageReasons.some(reason => reason !== "unsupported_syntax")) return reject("parser_failure");
-  const visited = raw.astNodesVisited;
+type SpringDraft = { declarations: unknown[]; evidence: unknown[]; coverageReasons: SpringReason[]; reason: null; diagnostics: unknown };
+function springDraft(raw: Record<string, unknown>): raw is Record<string, unknown> & SpringDraft {
+  return raw.reason === null && Array.isArray(raw.declarations) && Array.isArray(raw.evidence) &&
+    raw.declarations.length + raw.evidence.length <= JAVA_LIMITS.records && Array.isArray(raw.coverageReasons) &&
+    raw.coverageReasons.length <= 1 && raw.coverageReasons.every(reason => reason === "unsupported_syntax");
+}
+function rejectedEvidence(reason: SpringReason, diagnostics: JavaSyntaxDiagnostic[] = []): SpringEvidencePayload {
+  return { coverage: "unsupported", reasons: [reason], declarations: [], evidence: [], endpoints: [], diagnostics };
+}
+
+/** Re-derive the same semantic evidence for both ingress and persisted envelopes. */
+function normalizeSpringDraft(raw: SpringDraft, file: LogicFileIdentity, source: string,
+  syntaxDeclarations: JavaSyntaxDeclaration[]): SpringEvidencePayload {
+  const reject = rejectedEvidence;
   try {
-    if (bytes(raw) > JAVA_LIMITS.resultBytes) return reject("resource_limit", visited);
-    const syntax = normalizeJavaSyntaxResult({ reason: null, declarations: raw.declarations, diagnostics: raw.diagnostics, astNodesVisited: visited }, file, source, elapsedMs);
-    if (syntax.reason) return reject(syntax.reason, visited);
     const declarations: SpringDeclaration[] = [];
     const owners = new Map<number, SpringDeclaration>();
     let currentType: SpringDeclaration | null = null;
-    for (const declaration of syntax.declarations) {
-      if (!["class", "interface", "method", "constructor", "import", "package"].includes(declaration.kind)) return reject("parser_failure", visited);
+    for (const declaration of syntaxDeclarations) {
+      if (!["class", "interface", "method", "constructor", "import", "package"].includes(declaration.kind)) return reject("parser_failure");
       const callable = declaration.definition !== null;
-      if (callable && (!currentType?.body || !contains(currentType.body, declaration.range))) return reject("invalid_source_range", visited);
+      if (callable && (!currentType?.body || !contains(currentType.body, declaration.range))) return reject("invalid_source_range");
       const row: SpringDeclaration = { ...declaration, id: declaration.definition?.id ?? springEvidenceId(file, declaration.kind, declaration.range), ownerId: callable ? currentType!.id : null };
       if (declaration.kind === "class" || declaration.kind === "interface") currentType = row;
-      if (owners.has(row.range.start.offset)) return reject("invalid_source_range", visited);
+      if (owners.has(row.range.start.offset)) return reject("invalid_source_range");
       owners.set(row.range.start.offset, row);
       declarations.push(row);
     }
@@ -317,12 +315,12 @@ export function normalizeSpringEvidence(raw: unknown, file: LogicFileIdentity, s
     for (const draft of drafts) {
       const [first, second, third] = draft.parts;
       const base = { id: springEvidenceId(file, draft.kind, draft.range, first), range: draft.range, ownerId: draft.owner.id };
-      if (seen.has(base.id)) return reject("parser_failure", visited);
+      if (seen.has(base.id)) return reject("parser_failure");
       seen.add(base.id);
       let item: SpringEvidence;
       switch (draft.kind) {
         case "annotation": {
-          if (source[draft.range.start.offset] !== "@" || (second && !slice(source, second).startsWith("("))) return reject("invalid_source_range", visited);
+          if (source[draft.range.start.offset] !== "@" || (second && !slice(source, second).startsWith("("))) return reject("invalid_source_range");
           const name = resolveName(first!);
           const typeOwner = draft.owner.kind === "class" || draft.owner.kind === "interface";
           const role = typeOwner ? STEREOTYPES.get(name.qualifiedName ?? "") ?? null : null;
@@ -345,16 +343,16 @@ export function normalizeSpringEvidence(raw: unknown, file: LogicFileIdentity, s
         case "shadow": item = { ...base, kind: draft.kind, name: first! }; break;
         case "call": {
           const count = (calls.get(base.ownerId) ?? 0) + 1;
-          if (count > LOGIC_LIMITS.callSitesPerFunction) return reject("resource_limit", visited);
+          if (count > LOGIC_LIMITS.callSitesPerFunction) return reject("resource_limit");
           calls.set(base.ownerId, count);
-          if (!slice(source, third!).startsWith("(") || !slice(source, third!).endsWith(")")) return reject("invalid_source_range", visited);
+          if (!slice(source, third!).startsWith("(") || !slice(source, third!).endsWith(")")) return reject("invalid_source_range");
           item = { ...base, kind: "call", name: first!, methodName: slice(source, first!), receiver: second,
             receiverExpression: second ? slice(source, second) : null, receiverFieldEvidenceId: null, arguments: third!, argumentCount: draft.count!,
             resolution: "unresolved", reason: "cross_file_resolution_deferred" }; break;
         }
       }
       retained += bytes(item) + 1;
-      if (retained > JAVA_LIMITS.resultBytes) return reject("resource_limit", visited);
+      if (retained > JAVA_LIMITS.resultBytes) return reject("resource_limit");
       evidence.push(item);
     }
     // Link only an explicit this.field spelling to a unique field declaration in the
@@ -370,16 +368,56 @@ export function normalizeSpringEvidence(raw: unknown, file: LogicFileIdentity, s
       if (matches.length === 1) call.receiverFieldEvidenceId = matches[0].id;
     }
     const endpoints = endpointEvidence(declarations, evidence, reasons);
-    const result: SpringEvidenceResult = { file, coverage: reasons.size ? "partial" : "complete", reasons: [...reasons], declarations,
-      evidence, endpoints, diagnostics: [], usage: syntax.usage };
+    return { coverage: reasons.size ? "partial" : "complete", reasons: [...reasons], declarations, evidence, endpoints, diagnostics: [] };
+  } catch (error) {
+    return reject(error instanceof Error && error.message === "invalid_source_range" ? "invalid_source_range" : "parser_failure");
+  }
+}
+
+/** Validate compact tree-derived drafts against the original source and immutable request scope. */
+export function normalizeSpringEvidence(raw: unknown, file: LogicFileIdentity, source: string, elapsedMs: number): SpringEvidenceResult {
+  validateIdentity(file, source);
+  file = { ...file };
+  const sourceBytes = Buffer.byteLength(source, "utf8");
+  const reject = (reason: SpringReason, visited = 0) => failure(file, reason, sourceBytes, visited, elapsedMs);
+  if (shape(raw, ["reason", "declarations", "diagnostics", "astNodesVisited"]) && raw.reason !== null) {
+    const syntax = normalizeJavaSyntaxResult(raw, file, source, elapsedMs);
+    return failure(file, syntax.reason ?? "parser_failure", sourceBytes, syntax.usage.astNodesVisited, elapsedMs, syntax.diagnostics);
+  }
+  if (!shape(raw, ["reason", "declarations", "diagnostics", "astNodesVisited", "coverageReasons", "evidence"]) || !springDraft(raw) ||
+      !integer(raw.astNodesVisited, LOGIC_LIMITS.astNodesPerFile)) return reject("parser_failure");
+  const visited = raw.astNodesVisited;
+  try {
+    if (bytes(raw) > JAVA_LIMITS.resultBytes) return reject("resource_limit", visited);
+    const syntax = normalizeJavaSyntaxResult({ reason: null, declarations: raw.declarations, diagnostics: raw.diagnostics, astNodesVisited: visited }, file, source, elapsedMs);
+    if (syntax.reason) return reject(syntax.reason, visited);
+    const payload = normalizeSpringDraft(raw, file, source, syntax.declarations);
+    if (payload.coverage === "unsupported") return reject(payload.reasons[0], visited);
+    const result = { file, ...payload, usage: syntax.usage };
     return bytes(result) <= JAVA_LIMITS.resultBytes ? result : reject("resource_limit", visited);
   } catch (error) {
     return reject(error instanceof Error && error.message === "invalid_source_range" ? "invalid_source_range" : "parser_failure", visited);
   }
 }
 
+/** Revalidate retained source evidence independently of the original per-mode response usage. */
+export function normalizeStoredSpringEvidence(raw: unknown, file: LogicFileIdentity, source: string): SpringEvidencePayload {
+  validateIdentity(file, source);
+  if (shape(raw, ["reason", "declarations", "diagnostics"]) && raw.reason !== null) {
+    const syntax = normalizeStoredJavaSyntaxEvidence(raw, file, source);
+    return rejectedEvidence(syntax.reason ?? "parser_failure", syntax.diagnostics);
+  }
+  if (!shape(raw, ["reason", "declarations", "diagnostics", "coverageReasons", "evidence"]) || !springDraft(raw)) return rejectedEvidence("parser_failure");
+  if (bytes(raw) > JAVA_LIMITS.resultBytes) return rejectedEvidence("resource_limit");
+  const syntax = normalizeStoredJavaSyntaxEvidence({ reason: null, declarations: raw.declarations, diagnostics: raw.diagnostics }, file, source);
+  if (syntax.reason) return rejectedEvidence(syntax.reason);
+  const payload = normalizeSpringDraft(raw, file, source, syntax.declarations);
+  const { declarations, evidence, endpoints, diagnostics } = payload;
+  return bytes({ declarations, evidence, endpoints, diagnostics }) <= JAVA_LIMITS.resultBytes ? payload : rejectedEvidence("resource_limit");
+}
+
 export async function extractSpringEvidence(file: LogicFileIdentity, source: string,
-  options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<SpringEvidenceResult> {
+  options: { signal?: AbortSignal; timeoutMs?: number; maxAstNodes?: number } = {}): Promise<SpringEvidenceResult> {
   const started = performance.now();
   const elapsed = () => Math.ceil(performance.now() - started);
   const timeout = options.timeoutMs !== undefined && Number.isFinite(options.timeoutMs)
@@ -392,7 +430,7 @@ export async function extractSpringEvidence(file: LogicFileIdentity, source: str
   const remaining = timeout - (performance.now() - started);
   if (remaining <= 0) return failure(scoped, "parser_timeout", sourceBytes, 0, elapsed());
   let raw: unknown;
-  try { raw = await parseJavaRaw(source, { mode: "spring", signal: options.signal, timeoutMs: remaining }); }
+  try { raw = await parseJavaRaw(source, { mode: "spring", signal: options.signal, timeoutMs: remaining, maxAstNodes: options.maxAstNodes }); }
   catch { return failure(scoped, "parser_unavailable", sourceBytes, 0, elapsed()); }
   const result = normalizeSpringEvidence(raw, scoped, source, elapsed());
   result.usage.elapsedMs = elapsed();

@@ -30,6 +30,12 @@ import {
   type ReconcileAnalysisResult,
 } from "../analysis/persistence";
 import { ANALYSIS_WORKER_LIMITS, processClaimedAnalysisRun, type ProcessAnalysisResult } from "../analysis/worker";
+import { LOGIC_LIMITS } from "../logic/contracts";
+import {
+  claimNextQueuedLogicRun, reconcileSuccessfulLogicSnapshots, recoverInterruptedLogicRun,
+  type ClaimLogicRunResult, type LogicPersistenceResult, type LogicRun,
+} from "../logic/persistence";
+import { configuredLogicProfile, processClaimedLogicRun, type ProcessLogicResult } from "../logic/worker";
 
 export const WORKER_LIMITS = Object.freeze({
   jobDeadlineMs: 5 * 60 * 1_000,
@@ -62,6 +68,8 @@ export interface WorkerDependencies {
   claimAnalysis(session: AcquiredWorkerLockSession): Promise<ClaimAnalysisRunResult>;
   reconcileAnalysis(session: AcquiredWorkerLockSession): Promise<ReconcileAnalysisResult>;
   processAnalysis(run: ClaimedAnalysisRun, session: AcquiredWorkerLockSession, signal: AbortSignal, deadlineMs: number): Promise<ProcessAnalysisResult>;
+  /** Undefined is the disabled configuration; no logic schema calls are made. */
+  logic?: LogicQueueDependencies;
   setFileTotal(jobId: string, total: number, client: PoolClient): ReturnType<typeof setIndexingJobFileTotal>;
   persistBatch(
     jobId: string,
@@ -77,12 +85,20 @@ export interface WorkerDependencies {
   clearInterval?(handle: ReturnType<typeof setInterval>): void;
 }
 
+export interface LogicQueueDependencies {
+  recover(session: AcquiredWorkerLockSession): Promise<LogicPersistenceResult<LogicRun | null>>;
+  reconcile(session: AcquiredWorkerLockSession): Promise<LogicPersistenceResult<{ examined: number; scheduled: number }>>;
+  claim(session: AcquiredWorkerLockSession): Promise<ClaimLogicRunResult>;
+  process(run: LogicRun, session: AcquiredWorkerLockSession, signal: AbortSignal, deadlineMs: number): Promise<ProcessLogicResult>;
+}
+
 export interface WorkerOptions {
   deadlineMs?: number;
   concurrency?: number;
   pollIntervalMs?: number;
   lockCheckIntervalMs?: number;
   analysisDeadlineMs?: number;
+  logicDeadlineMs?: number;
   installSignalHandlers?: boolean;
 }
 
@@ -101,10 +117,13 @@ export function createIndexingWorker(
   const pollIntervalMs = options.pollIntervalMs ?? WORKER_LIMITS.idlePollMs;
   const lockCheckIntervalMs = options.lockCheckIntervalMs ?? WORKER_LIMITS.lockCheckMs;
   const analysisDeadlineMs = options.analysisDeadlineMs ?? WORKER_LIMITS.analysisDeadlineMs;
-  if (![deadlineMs, concurrency, pollIntervalMs, lockCheckIntervalMs, analysisDeadlineMs].every(Number.isSafeInteger) ||
+  const logicDeadlineMs = options.logicDeadlineMs ?? LOGIC_LIMITS.elapsedMsPerRun;
+  const logic = dependencies.logic;
+  if (![deadlineMs, concurrency, pollIntervalMs, lockCheckIntervalMs, analysisDeadlineMs, logicDeadlineMs].every(Number.isSafeInteger) ||
       deadlineMs <= 0 || deadlineMs > WORKER_LIMITS.jobDeadlineMs ||
       concurrency <= 0 || concurrency > WORKER_LIMITS.fileFetchConcurrency ||
-      pollIntervalMs <= 0 || lockCheckIntervalMs <= 0 || analysisDeadlineMs <= 0 || analysisDeadlineMs > ANALYSIS_WORKER_LIMITS.deadlineMs) {
+      pollIntervalMs <= 0 || lockCheckIntervalMs <= 0 || analysisDeadlineMs <= 0 || analysisDeadlineMs > ANALYSIS_WORKER_LIMITS.deadlineMs ||
+      logicDeadlineMs <= 0 || logicDeadlineMs > LOGIC_LIMITS.elapsedMsPerRun) {
     throw new RangeError("Worker limits must be positive safe integers.");
   }
 
@@ -119,6 +138,8 @@ export function createIndexingWorker(
   let lastLockCheckAt: number | undefined;
   let activeJobAbort: AbortController | undefined;
   let activeAnalysisAbort: AbortController | undefined;
+  let activeLogicAbort: AbortController | undefined;
+  let logicRecoveryNeeded = logic !== undefined;
   let sleepAbort: AbortController | undefined;
   let lockCheckPromise: Promise<boolean> | undefined;
   const shutdownHandlers = new Map<NodeJS.Signals, () => void>();
@@ -139,6 +160,11 @@ export function createIndexingWorker(
       const recovery = await dependencies.recover(lockSession);
       if (recovery.kind !== "recovered") {
         await releaseWorkerLock();
+        return { kind: "database_failure" };
+      }
+      if (logic && !stopRequested) await recoverLogic();
+      if (lockLost) {
+        await releaseWorkerLock(true);
         return { kind: "database_failure" };
       }
       if (stopRequested) {
@@ -188,13 +214,18 @@ export function createIndexingWorker(
     stopRequested = true;
     activeJobAbort?.abort();
     activeAnalysisAbort?.abort();
+    activeLogicAbort?.abort();
     sleepAbort?.abort();
   }
 
   async function runLoop(): Promise<void> {
-    let preferredQueue: "indexing" | "analysis" = "indexing";
+    type Queue = "indexing" | "analysis" | "logic";
+    const queues: Queue[] = logic ? ["indexing", "analysis", "logic"] : ["indexing", "analysis"];
+    let preferred = 0;
     let loopsSinceReconcile = 0;
     let reconciliationDue = true;
+    let logicReconciliationDue = true;
+    let logicLoopsSinceReconcile = 0;
     try {
       while (!stopRequested && !lockLost) {
         if (!(await monitorLock())) break;
@@ -211,49 +242,54 @@ export function createIndexingWorker(
           // if analysis tables are temporarily unavailable.
           if (reconciled.kind !== "reconciled") await wait(pollIntervalMs);
         }
+        if (logic && !stopRequested && !lockLost && (logicReconciliationDue || logicLoopsSinceReconcile >= WORKER_LIMITS.analysisReconcileEveryLoops)) {
+          if (logicRecoveryNeeded) await recoverLogic();
+          if (!logicRecoveryNeeded && !stopRequested && !lockLost && lockSession) {
+            try {
+              const result = await logic.reconcile(lockSession);
+              if (result.kind === "worker_lock_lost") markLockLost();
+            } catch { /* Optional reconciliation is best-effort; V1 work continues. */ }
+          }
+          logicReconciliationDue = false;
+          logicLoopsSinceReconcile = 0;
+        }
         if (stopRequested || lockLost || !workerClient || !lockSession) break;
-        let work: { queue: "indexing"; job: ClaimedIndexingJob } | { queue: "analysis"; job: ClaimedAnalysisRun } | undefined;
-        let failedClaims = 0;
-        const queues = [preferredQueue, preferredQueue === "indexing" ? "analysis" : "indexing"] as const;
-        for (const queue of queues) {
+        let work: { queue: "indexing"; job: ClaimedIndexingJob } | { queue: "analysis"; job: ClaimedAnalysisRun } | { queue: "logic"; job: LogicRun } | undefined;
+        for (let offset = 0; offset < queues.length; offset++) {
           if (stopRequested || lockLost) break;
-          let result: Awaited<ReturnType<WorkerDependencies["claim"]>> | ClaimAnalysisRunResult;
+          const queue = queues[(preferred + offset) % queues.length];
           try {
-            result = queue === "indexing"
-              ? await dependencies.claim(workerClient)
-              : await dependencies.claimAnalysis(lockSession);
+            if (queue === "indexing") {
+              const result = await dependencies.claim(workerClient);
+              if (result.kind === "claimed") work = { queue, job: result.job };
+            } else if (queue === "analysis") {
+              const result = await dependencies.claimAnalysis(lockSession);
+              if (result.kind === "worker_lock_lost") markLockLost();
+              else if (result.kind === "claimed") work = { queue, job: result.run };
+            } else if (logic && !logicRecoveryNeeded) {
+              const result = await logic.claim(lockSession);
+              if (result.kind === "worker_lock_lost") markLockLost();
+              else if (result.kind === "ok") work = { queue, job: result.value };
+              else if (result.kind !== "empty") { logicRecoveryNeeded = true; logicReconciliationDue = true; }
+            }
           } catch {
-            failedClaims += 1;
+            if (queue === "logic") { logicRecoveryNeeded = true; logicReconciliationDue = true; }
             continue;
           }
-          if (result.kind === "worker_lock_lost") {
-            lockLost = true;
-            stopRequested = true;
-            activeAnalysisAbort?.abort();
-            break;
-          }
-          if (result.kind === "database_failure") { failedClaims += 1; continue; }
-          if (result.kind === "claimed") {
-            work = queue === "indexing"
-              ? { queue, job: (result as Awaited<ReturnType<WorkerDependencies["claim"]>> & { kind: "claimed" }).job }
-              : { queue, job: (result as Extract<ClaimAnalysisRunResult, { kind: "claimed" }>).run };
-            break;
-          }
+          if (lockLost || work) break;
         }
         if (lockLost) break;
+        loopsSinceReconcile += 1;
+        logicLoopsSinceReconcile += 1;
         if (!work) {
-          loopsSinceReconcile += 1;
-          if (failedClaims === 2) { await wait(pollIntervalMs); continue; }
           await wait(pollIntervalMs);
           continue;
         }
-        preferredQueue = work.queue === "indexing" ? "analysis" : "indexing";
-        loopsSinceReconcile += 1;
+        preferred = (queues.indexOf(work.queue) + 1) % queues.length;
         if (work.queue === "indexing") {
-          if (await processJob(work.job)) reconciliationDue = true;
-        } else {
-          await processAnalysis(work.job);
-        }
+          if (await processJob(work.job)) { reconciliationDue = true; logicReconciliationDue = true; }
+        } else if (work.queue === "analysis") await processAnalysis(work.job);
+        else if (await processLogic(work.job)) logicReconciliationDue = true;
       }
     } finally {
       await cleanup();
@@ -393,6 +429,29 @@ export function createIndexingWorker(
     }
   }
 
+  async function recoverLogic(): Promise<void> {
+    if (!logic || !lockSession) return;
+    try {
+      const result = await logic.recover(lockSession);
+      if (result.kind === "worker_lock_lost") markLockLost();
+      logicRecoveryNeeded = result.kind !== "ok";
+    } catch { logicRecoveryNeeded = true; }
+  }
+
+  async function processLogic(run: LogicRun): Promise<boolean> {
+    if (!logic || !lockSession) return false;
+    const controller = new AbortController();
+    activeLogicAbort = controller;
+    if (stopRequested || lockLost) controller.abort();
+    try {
+      const result = await logic.process(run, lockSession, controller.signal, logicDeadlineMs);
+      if (result === "worker_lock_lost") markLockLost();
+      logicRecoveryNeeded = result === "failed" || result === "interrupted";
+    } catch { logicRecoveryNeeded = true; }
+    finally { if (activeLogicAbort === controller) activeLogicAbort = undefined; }
+    return logicRecoveryNeeded;
+  }
+
   async function wait(ms: number): Promise<void> {
     if (stopRequested || lockLost) return;
     sleepAbort = new AbortController();
@@ -405,6 +464,7 @@ export function createIndexingWorker(
 
   async function stop(): Promise<void> {
     stopRequested = true;
+    activeLogicAbort?.abort();
     sleepAbort?.abort();
     if (startPromise && !loopPromise) {
       const result = await startPromise;
@@ -499,6 +559,7 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
 
 function createDefaultDependencies(): WorkerDependencies {
   const pool = getPool();
+  const logicProfile = configuredLogicProfile(process.env.REPOCOMPASS_LOGIC_PROFILE);
   return {
     pool,
     createGitHubClient: (signal) => createGitHubClient({ signal }),
@@ -520,6 +581,13 @@ function createDefaultDependencies(): WorkerDependencies {
     reconcileAnalysis: (session) => reconcileSuccessfulSnapshots({ workerSession: session }),
     processAnalysis: (run, session, signal, analysisDeadline) =>
       processClaimedAnalysisRun(run, session, signal, undefined, analysisDeadline),
+    ...(logicProfile ? { logic: {
+      recover: recoverInterruptedLogicRun,
+      reconcile: (session: AcquiredWorkerLockSession) => reconcileSuccessfulLogicSnapshots(logicProfile, session),
+      claim: (session: AcquiredWorkerLockSession) => claimNextQueuedLogicRun(session, logicProfile),
+      process: (run: LogicRun, session: AcquiredWorkerLockSession, signal: AbortSignal, logicDeadline: number) =>
+        processClaimedLogicRun(run, session, signal, undefined, logicDeadline),
+    } } : {}),
     setFileTotal: (jobId, total, client) => setIndexingJobFileTotal(jobId, total, { client }),
     persistBatch: (jobId, files, processedCount, client) =>
       persistIndexingFileBatch(jobId, files, processedCount, { client }),

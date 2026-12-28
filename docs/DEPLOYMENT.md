@@ -85,6 +85,56 @@ GRANT USAGE ON SEQUENCE public.admission_events_id_seq TO repocompass_app;
 
 Verify the resulting matrix before use. Keep destructive probes and the integration suite confined to isolated fixtures. The [PostgreSQL 17.6 record](evidence/m10-postgresql-acceptance.md) contains 29 positive observations and 20 expected denials. The production retest verified authentication, TLS, identity and zero-row reads only.
 
+### M13 populated upgrade, backup, verification and rollback
+
+The [M13.5 rehearsal](M13_LOGIC_PERSISTENCE_PLAN.md#m135-final-backend-integration-and-populated-upgrade) uses synthetic populated V1 data and independently checks migration 0004, prior data/objects, the proposed restricted runtime and all logic read paths. The rehearsal is repeatable only against a newly provisioned isolated loopback `repocompass_upgrade_test` database with the two explicit restricted owner/runtime URLs. Run `node node_modules/vitest/vitest.mjs run --config vitest.upgrade.config.mts`. Do not point it at an existing application database. The existing CI PostgreSQL service and a separately initialized local PostgreSQL 19.0 cluster provide isolated acceptance; the rehearsal does not authorize production changes.
+
+For a later separately approved production migration, record the exact accepted Git SHA, owner authorization, database identity, migration history, current PostgreSQL version, runtime role and capacity. Keep logic disabled; quiesce mutation admission and stop all workers/writers. Use version-compatible PostgreSQL client binaries and privately configured libpq services named `approved-target` (migration owner) and `isolated-restore` (new disposable restore target). Verify the services point to different authorized databases, confirm actual identities using `SELECT current_database(), current_user, current_setting('server_version');`, and confirm 0001–0003 are present and 0004 is outstanding. Never paste connection credentials into the shell history, logs or evidence. Store backup files in an owner-only, encrypted, access-controlled location outside Git.
+
+1. Take the full custom archive and verify its SHA-256 and readable TOC before proceeding. Retain the existing database/role and effective grant inventory separately, since `pg_dump` does not back up cluster-wide roles. Use the approved backup directory as the working directory.
+
+   ```sh
+   pg_dump --dbname='service=approved-target' --format=custom --file=before-0004.dump
+   sha256sum before-0004.dump > before-0004.dump.sha256
+   sha256sum -c before-0004.dump.sha256
+   pg_restore --list before-0004.dump > before-0004.toc
+   ```
+
+2. Confirm the restore service is a newly created empty disposable database. Validate the archive by restoring there with `pg_restore --dbname='service=isolated-restore' --exit-on-error --single-transaction --no-owner --no-acl before-0004.dump`. Compare original table counts, ordered row digests, source hashes, constraints, indexes and sequence state before authorizing the real migration. Reproduce required roles/ACLs separately in the isolated restore and verify effective privileges; owner and ACL differences are expected when using `--no-owner --no-acl`. Confirm V1 reads from the restore with approval for its isolated runtime. Preserve the verified backup and record the restore receipt.
+
+3. With writers still stopped, capture original schema and row fingerprints before and after the migration using the same compatible client, database session settings and table order. Set `APPROVED_REPO` to the absolute path of the reviewed checkout, verify its `git -C "$APPROVED_REPO" rev-parse HEAD` against the recorded SHA, and verify the migration file's SHA-256. The following Bash commands write only schema metadata, counts and hashes to the protected working directory. The fixed restrict key is for comparing schema dumps that are never executed.
+
+   ```sh
+   set -euo pipefail
+   export PGOPTIONS='-c timezone=UTC -c DateStyle=ISO,YMD'
+   v1_tables=(repositories indexing_jobs repository_files analysis_runs analysis_file_results analysis_symbols analysis_references admission_events)
+   capture_v1() {
+     local phase="$1" table
+     local args=()
+     for table in "${v1_tables[@]}" admission_events_id_seq; do args+=(--table="public.$table"); done
+     pg_dump --dbname='service=approved-target' --schema-only --restrict-key=RepoCompassSchemaCompare "${args[@]}" > "$phase.schema.sql"
+     for table in "${v1_tables[@]}"; do
+       printf '%s ' "$table"
+       psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname='service=approved-target' --tuples-only --no-align --command="SELECT count(*) FROM public.$table"
+       psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname='service=approved-target' --quiet --command="COPY (SELECT to_jsonb(t)::text FROM public.$table t ORDER BY id) TO STDOUT" | sha256sum
+     done > "$phase.rows.sha256"
+     psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname='service=approved-target' --tuples-only --no-align --command='SELECT last_value,is_called FROM public.admission_events_id_seq' > "$phase.sequence.txt"
+   }
+   capture_v1 pre
+   # Only with recorded owner authorization and verified 0001–0003 history:
+   psql --no-psqlrc --set=ON_ERROR_STOP=1 --single-transaction --dbname='service=approved-target' --file="$APPROVED_REPO/db/migrations/0004_create_logic_tables.sql"
+   capture_v1 post
+   cmp pre.schema.sql post.schema.sql
+   cmp pre.rows.sha256 post.rows.sha256
+   cmp pre.sequence.txt post.sequence.txt
+   ```
+
+   Verify the three logic tables, publication view with `security_invoker=true`, validated FKs, indexes and empty new tables before activation. Four new internal FK action triggers on the existing referenced tables are expected; original triggers and constraints must remain intact. Any unexpected fingerprint or metadata change blocks further action. Do not rerun 0004 automatically.
+
+4. Only with a separate production grants approval, verify the actual runtime role, then apply precisely the M13 [proposed privilege matrix](M13_LOGIC_PERSISTENCE_PLAN.md#future-production-migration-and-role-requirements) in a reviewed transaction. Confirm effective table and column rights, PUBLIC/default permissions, absence of ownership, membership, schema/database CREATE and TRUNCATE, and `security_invoker` view access. Preserve V1 rights. Start the reviewed app with logic disabled, verify V1 health, existing snapshots, source and analysis reads, and retain the verification receipt. Logic profile activation and subsequent production usage require separate approval. Production backup/restore, migration execution, target runtime grants and activation have not been performed in M13.5.
+
+If 0004 fails, its single transaction rolls back. Keep writers stopped, inspect sanitized failure and verify pre-migration objects and row fingerprints before any retry. If migration succeeded but application acceptance fails, disable `REPOCOMPASS_LOGIC_PROFILE`, stop the failed revision and use the last compatible approved app with existing V1 grants. Retain additive tables and data. A database restore is a separately authorized recovery decision: assess writes since the backup, preserve the failed database and its backup, restore the verified archive into a fresh database, re-establish the reviewed roles/ACLs, compare data/schema and verify V1/API readiness before switching the approved connection. Do not drop or overwrite the existing database as part of ordinary application rollback.
+
 ## Build and start
 
 Use the [Render release settings](M10_RENDER_SETUP.md) and a clean checkout with the lockfile. The build requires no database credentials. Restrict build access to trusted code and avoid printing environment values. Verify migration state before starting.
