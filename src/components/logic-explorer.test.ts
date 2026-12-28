@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { LogicGraphCanvas } from "./logic-explorer";
-import { layoutLogicGraph, readLogic, sourceSelection } from "../lib/client/logic-explorer";
+import { layoutLogicGraph, readLogic, sourceSelection, supportsLogicFile } from "../lib/client/logic-explorer";
 import type { LogicGraph, LogicNode } from "../lib/logic/contracts";
 import { extractTypeScriptLogic } from "../lib/logic/typescript-extractor";
 import { extractJavaLogic } from "../lib/logic/java-extractor";
@@ -38,6 +38,15 @@ describe("Logic Explorer", () => {
     expect(html).toContain("false</text>");
     expect(html).toContain("&lt;unsafe&gt;");
     expect(html).toContain("aria-pressed=\"false\"");
+    expect(html).toContain("Control flow relationships");
+    expect(html).toContain("true → &lt;unsafe&gt;; false → Exit");
+    expect(html).toContain("back → while (valid)");
+    expect(html).toContain("aria-describedby");
+  });
+  it("uses normalized source extensions for JavaScript, TypeScript and Java eligibility", () => {
+    for (const extension of [".JS", ".jsx", ".TS", ".tsx", ".JAVA"]) expect(supportsLogicFile({ extension, fileType: "source" })).toBe(true);
+    expect(supportsLogicFile({ extension: ".java", fileType: "other" })).toBe(false);
+    expect(supportsLogicFile({ extension: ".py", fileType: "source" })).toBe(false);
   });
   it("rejects an invalid endpoint and rendering overflow", () => {
     expect(() => layoutLogicGraph({ ...graph, edges: [{ ...graph.edges[0], to: "missing" }] })).toThrow();

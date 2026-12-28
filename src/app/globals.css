@@ -313,6 +313,10 @@ button { color: inherit; }
 .logic-source-heading { padding: 10px; color: #c3d8ec; font-size: 12px; border-bottom: 1px solid #31455b; }
 .logic-spring { max-height: 320px; overflow: auto; margin-top: 16px; }
 .logic-evidence { display: block; width: 100%; margin: 5px 0; }
+.logic-relationships { margin-top: 8px; color: #c3d8ec; font-size: 12px; }
+.logic-relationships summary { cursor: pointer; }
+.logic-relationships ul { max-height: 240px; overflow: auto; padding-left: 20px; }
+.logic-relationships li { margin: 5px 0; overflow-wrap: anywhere; }
 @media (max-width: 1050px) { .logic-detail-grid { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 700px) { .logic-explorer-layout { grid-template-columns: minmax(0,1fr); } .logic-explorer-layout .file-tree-panel { max-height: 30vh; } }
 .source-empty { display: grid; min-height: 66vh; align-content: center; justify-items: center; padding: 30px; color: var(--muted); text-align: center; }

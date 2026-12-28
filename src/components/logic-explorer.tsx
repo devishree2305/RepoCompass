@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import { layoutLogicGraph, matchesScope, readLogic, sourceSelection, type Functions, type GraphResult, type LogicScope, type Run, type SpringResult, type Status } from "../lib/client/logic-explorer";
+import { layoutLogicGraph, matchesScope, readLogic, sourceSelection, supportsLogicFile, type Functions, type GraphResult, type LogicScope, type Run, type SpringResult, type Status } from "../lib/client/logic-explorer";
 import type { LogicGraph, LogicRange } from "../lib/logic/contracts";
 import type { FileNode } from "../lib/client/file-explorer";
 import { SourceCodeViewer } from "./source-code-viewer";
@@ -42,7 +42,7 @@ function LogicSession(props: Props & { refresh(): void }) {
       {status.value.runsTruncated && <p>Run history is limited to recent runs.</p>}
       {run ? <><label className="logic-run-picker">Published run <select value={run.id} onChange={event => setSelectedRun(event.target.value)}>{published.map(item => <option key={item.id} value={item.id}>{item.status === "succeeded" ? "Complete" : "Partial"} · {item.id.slice(0, 8)}</option>)}</select></label>
         {run.coverageReasons.length > 0 && <p className="logic-message">Run coverage: {run.coverageReasons.join(", ")}</p>}
-        <LogicFile key={run.id} {...props} run={run} />
+        {supportsLogicFile(props.file) ? <LogicFile key={run.id} {...props} run={run} /> : <><p role="status">Unsupported file type for logic analysis.</p><SourceCodeViewer file={props.file} phase={props.phase} content={props.content} error={props.error} onRetry={props.onRetry} /></>}
       </> : <p role="status" className="logic-message">{latest ? latest.supported ? `No published logic yet (${latest.status}).` : "Unsupported logic version." : "No logic runs for this snapshot."}</p>}
     </>}
   </section>;
@@ -55,7 +55,6 @@ function LogicFile(props: Props & { run: Run }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [range, setRange] = useState<LogicRange | null>(null);
   const page = useRead<Functions>(scope, "/functions", 0, cursor);
-  const eligible = props.file.fileType === "source" && /\.(?:js|jsx|ts|tsx|java)$/.test(props.file.path);
   const items = page.value?.path === props.file.path ? page.value.items : [];
   const selectedKey = items.find(item => item.definition.id === selected)?.definition.id ?? items[0]?.definition.id;
   const [verifiedHash, setVerifiedHash] = useState<{ source: string; hash: string } | null>(null);
@@ -71,14 +70,14 @@ function LogicFile(props: Props & { run: Run }) {
   const highlight = sourceMatches ? sourceSelection(range, props.content) : null;
   return <div className="logic-detail-grid">
     <div className="logic-results"><h3>Functions</h3>
-      {!eligible ? <p>Unsupported file type.</p> : page.error ? <p role="alert">{page.error}</p> : !page.value ? <p role="status">Loading functions…</p> : <>
+      {page.error ? <p role="alert">{page.error}</p> : !page.value ? <p role="status">Loading functions…</p> : <>
         <p className="logic-coverage">{page.value.coverage} {page.value.reasons.join(", ")}</p>
         {items.length === 0 && <p>No functions in this result.</p>}
         <div className="logic-function-list">{items.map(item => <button key={item.definition.id} aria-pressed={item.definition.id === selectedKey} onClick={() => { setSelected(item.definition.id); setRange(null); }}><strong>{item.definition.name ?? "Anonymous function"}</strong><small>Line {item.definition.declaration.start.line} · {item.coverage}</small></button>)}</div>
         <div className="logic-pages"><button disabled={!previous.length} onClick={() => { setCursor(previous.at(-1) || undefined); setPrevious(previous.slice(0, -1)); setSelected(null); setRange(null); }}>Previous</button><button disabled={!page.value.nextCursor} onClick={() => { setPrevious([...previous, cursor ?? ""]); setCursor(page.value!.nextCursor!); setSelected(null); setRange(null); }}>Next</button></div>
       </>}
       {selectedKey && <FunctionGraph key={selectedKey} scope={scope} functionKey={selectedKey} file={page.value!} onRange={setRange} />}
-      {props.file.extension === ".java" && page.value && <SpringPanel scope={scope} file={page.value} onRange={setRange} />}
+      {props.file.extension?.toLowerCase() === ".java" && page.value && <SpringPanel scope={scope} file={page.value} onRange={setRange} />}
     </div>
     <section className="source-panel" aria-label="Logic source evidence"><p className="logic-source-heading">{highlight && range ? `Selected source · line ${range.start.line}` : range ? "Exact source evidence unavailable for this selection." : "Select a graph node or evidence item"}</p><SourceCodeViewer file={props.file} phase={props.phase} content={props.content} error={props.error} onRetry={props.onRetry} highlightRange={highlight} /></section>
   </div>;
@@ -102,8 +101,12 @@ export function LogicGraphCanvas({ graph, onRange }: { graph: LogicGraph; onRang
   return <div className="logic-graph"><div className="logic-graph-controls"><button onClick={() => setZoom(z => Math.max(.5, z - .25))} aria-label="Zoom out">−</button><button onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button><button onClick={() => setZoom(z => Math.min(2, z + .25))} aria-label="Zoom in">+</button></div>
     <div className="logic-graph-scroll" tabIndex={0} aria-label="Control flow graph, scroll to pan"><div style={{ width: layout.width * zoom, height: layout.height * zoom, position: "relative" }}><div className="logic-graph-plane" style={{ width: layout.width, height: layout.height, transform: `scale(${zoom})` }}>
       <svg width={layout.width} height={layout.height} aria-hidden="true"><defs><marker id={marker} markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#8499ac" /></marker></defs>{layout.edges.map(edge => <g key={edge.id}><polyline points={edge.points.map((p: { x: number; y: number }) => `${p.x},${p.y}`).join(" ")} fill="none" stroke={edge.kind === "true" ? "#6ad6a4" : edge.kind === "false" ? "#f08d98" : "#8499ac"} strokeWidth="2" strokeDasharray={edge.kind === "back" ? "6 4" : undefined} markerEnd={`url(#${marker})`} />{edge.kind !== "next" && <text x={edge.x} y={edge.y} className="logic-edge-label" textAnchor="middle">{edge.kind}</text>}</g>)}</svg>
-      {layout.nodes.map(node => <button key={node.id} className={`logic-node logic-node-${node.kind}${node.reachable ? "" : " logic-unreachable"}`} style={{ left: node.x, top: node.y }} aria-pressed={active === node.id} title={`${node.kind}: ${node.label}`} onClick={() => { setActive(node.id); onRange(node.range); }}><small>{node.kind.replaceAll("_", " ")}{!node.reachable && " · unreachable"}</small><span>{node.label}</span></button>)}
-    </div></div></div></div>;
+      {layout.nodes.map(node => <button key={node.id} className={`logic-node logic-node-${node.kind}${node.reachable ? "" : " logic-unreachable"}`} style={{ left: node.x, top: node.y }} aria-pressed={active === node.id} aria-describedby={`${marker}-node-${node.ordinal}`} title={`${node.kind}: ${node.label}`} onClick={() => { setActive(node.id); onRange(node.range); }}><small>{node.kind.replaceAll("_", " ")}{!node.reachable && " · unreachable"}</small><span>{node.label}</span></button>)}
+    </div></div></div>
+    <details className="logic-relationships"><summary>Control flow relationships</summary><ul>{layout.nodes.map(node => {
+      const outgoing = layout.edges.filter(edge => edge.from === node.id);
+      return <li key={node.id} id={`${marker}-node-${node.ordinal}`}><strong>{node.label}.</strong> {outgoing.length ? outgoing.map(edge => `${edge.kind} → ${layout.nodes.find(target => target.id === edge.to)?.label}`).join("; ") : "No outgoing edges."}</li>;
+    })}</ul></details></div>;
 }
 
 function SpringPanel({ scope, file, onRange }: { scope: LogicScope; file: Functions; onRange(range: LogicRange): void }) {

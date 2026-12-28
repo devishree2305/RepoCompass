@@ -2,6 +2,7 @@ import dagre from "@dagrejs/dagre";
 import { LOGIC_LIMITS, type LogicFunctionResult, type LogicGraph, type LogicRange } from "../logic/contracts";
 import type { LogicRun } from "../logic/persistence";
 import type { SpringEvidencePayload } from "../logic/java-spring";
+import type { FileNode } from "./file-explorer";
 
 export type LogicScope = { repositoryId: string; snapshotId: string; runId?: string; fileId?: string };
 export type Run = LogicRun & { published: boolean; supported: boolean };
@@ -10,6 +11,10 @@ export type FileResult = Required<LogicScope> & { path: string; contentSha256: s
 export type Functions = FileResult & { items: Pick<LogicFunctionResult, "definition" | "coverage" | "reasons">[]; nextCursor: string | null };
 export type GraphResult = FileResult & { function: LogicFunctionResult };
 export type SpringResult = FileResult & { evidence: Pick<SpringEvidencePayload, "declarations" | "evidence" | "endpoints" | "diagnostics"> | null };
+
+export function supportsLogicFile(file: Pick<FileNode, "fileType" | "extension">): boolean {
+  return file.fileType === "source" && [".js", ".jsx", ".ts", ".tsx", ".java"].includes(file.extension?.toLowerCase() ?? "");
+}
 
 export function matchesScope(value: unknown, scope: LogicScope): boolean {
   return !!value && typeof value === "object" && Object.entries(scope).every(([key, id]) => (value as Record<string, unknown>)[key] === id);
